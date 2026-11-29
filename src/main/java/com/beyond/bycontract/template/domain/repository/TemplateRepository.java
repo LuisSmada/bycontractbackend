@@ -9,7 +9,7 @@ import java.util.UUID;
 public interface TemplateRepository {
 
 	Template createTemplate(Template template);
-	List<Template> getAllTemplates();
+	List<Template> getTemplatesByIdAuthor(UUID idAuthor);
 	Optional<Template> findTemplateById(UUID id);
 	Template updateTemplate(Template template);
 	void deleteTemplateById(UUID id);

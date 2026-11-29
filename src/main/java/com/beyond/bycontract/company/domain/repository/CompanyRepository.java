@@ -13,9 +13,10 @@ public interface CompanyRepository {
 
 	List<Company> getAllCompanies();
 
-	Optional<Company> findBySiret(String siret);
+	// Le SIRET n'est unique que parmi les entreprises d'un même utilisateur
+	boolean existsBySiretForCreator(UUID idCreator, String siret);
 
-	boolean existsBySiret(String siret);
+	boolean existsBySiretForCreatorExcluding(UUID idCreator, String siret, UUID excludedId);
 
 	void deleteById(UUID id);
 

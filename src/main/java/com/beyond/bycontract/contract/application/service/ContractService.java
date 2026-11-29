@@ -25,6 +25,9 @@ import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
 import jakarta.transaction.Transactional;
+import com.beyond.bycontract.template.domain.exception.TemplateNotFoundException;
+import com.beyond.bycontract.template.domain.model.Template;
+import com.beyond.bycontract.template.domain.repository.TemplateRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -49,6 +52,7 @@ public class ContractService {
 	private final UserRepository userRepository;
 	private final CompanyRepository companyRepository;
 	private final ParticularStakeholderRepository particularStakeholderRepository;
+	private final TemplateRepository templateRepository;
 	private final S3StorageService s3StorageService;
 	private final SignatureService signatureService;
 	private final DeadlineSyncService deadlineSyncService;
@@ -67,7 +71,8 @@ public class ContractService {
 					.orElseThrow(() -> new CompanyNotFoundException("No company found with id: " + command.idCompany()));
 			AuthorizationUtils.verifyOwnership(company.getIdCreator(), author.getId());
 			companyDto = new ContractResponse.CompanyDto(company.getId(), company.getName());
-		} else if (command.idParticularStakeholder() != null) {
+		}
+		if (command.idParticularStakeholder() != null) {
 			ParticularStakeholder particular = particularStakeholderRepository
 					.getParticularStakeholderById(command.idParticularStakeholder())
 					.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
@@ -78,6 +83,11 @@ public class ContractService {
 					particular.getLastName(),
 					particular.getEmail()
 			);
+		}
+		if (command.idTemplate() != null) {
+			Template template = templateRepository.findTemplateById(command.idTemplate())
+					.orElseThrow(() -> new TemplateNotFoundException(command.idTemplate()));
+			AuthorizationUtils.verifyOwnership(template.getIdAuthor(), author.getId());
 		}
 
 		Contract contract = Contract.create(
@@ -333,7 +343,8 @@ public class ContractService {
 				Company company = companyRepository.getCompanyById(command.idCompany())
 						.orElseThrow(() -> new CompanyNotFoundException("No company found with id: " + command.idCompany()));
 				AuthorizationUtils.verifyOwnership(company.getIdCreator(), command.idRequester());
-			} else if (command.idParticularStakeholder() != null) {
+			}
+			if (command.idParticularStakeholder() != null) {
 				ParticularStakeholder particular = particularStakeholderRepository.getParticularStakeholderById(command.idParticularStakeholder())
 						.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
 				AuthorizationUtils.verifyOwnership(particular.getIdCreator(), command.idRequester());

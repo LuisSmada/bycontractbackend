@@ -47,8 +47,8 @@ public class TemplateService {
 				new TemplateResponse.AuthorDto(userFound.getId(), userFound.getFirstName(), userFound.getLastName()), template.getStatus(), template.getCreatedAt(), template.getModifiedAt());
 	}
 
-	public List<TemplateResponse> getAllTemplates() {
-		List<Template> allTemplates = repository.getAllTemplates();
+	public List<TemplateResponse> getAllTemplates(UUID idRequester) {
+		List<Template> allTemplates = repository.getTemplatesByIdAuthor(idRequester);
 
 		Set<UUID> idAuthors = allTemplates.stream().map(Template::getIdAuthor).collect(Collectors.toSet());
 		List<User> authors = userRepository.getUsersByIds(idAuthors);
@@ -78,10 +78,11 @@ public class TemplateService {
 		).toList();
 	}
 
-	public FindTemplateResponse findTemplateById(UUID id) {
+	public FindTemplateResponse findTemplateById(UUID id, UUID idRequester) {
 		Template template = repository
 				.findTemplateById(id)
 				.orElseThrow(() -> new TemplateNotFoundException(id));
+		AuthorizationUtils.verifyOwnership(template.getIdAuthor(), idRequester);
 
 		User author = userRepository
 				.getUserById(template.getIdAuthor())
