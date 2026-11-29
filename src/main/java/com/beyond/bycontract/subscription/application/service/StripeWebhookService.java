@@ -8,6 +8,7 @@ import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.*;
 import com.stripe.model.checkout.Session;
+import com.stripe.param.CustomerUpdateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,9 +24,8 @@ import java.util.UUID;
 @Slf4j
 public class StripeWebhookService {
 
-    @Value("${application.cors.allowed-origins}")
-    private String frontendUrlOrigin;
-    private String frontendUrl = frontendUrlOrigin + "/billing";
+    @Value("${application.cors.allowed-origins}/billing")
+    private String frontendUrl;
 
     private final UserRepository userRepository;
     private final EmailRepository emailRepository;
@@ -52,6 +52,10 @@ public class StripeWebhookService {
             case "customer.subscription.deleted":
                 //L'utilisateur a annulé son abonnement ou le délai de grâce est dépassé
                 handleSubscriptionDeleted(event);
+                break;
+            case "setup_intent.succeeded":
+                // Filet de sécurité : carte ajoutée mais PUT /subscriptions/payment-method jamais appelé
+                handleSetupIntentSucceeded(event);
                 break;
             case "invoice.payment_failed":
                 // 5. Un paiement de renouvellement a échoué
@@ -275,7 +279,8 @@ public class StripeWebhookService {
             userRepository.updateUser(user);
             emailRepository.sendSubscriptionCanceledEmail(user.getEmail(), user.getFirstName(), frontendUrl);
         },
-                () -> log.error("Webhook customer.subscription.deleted reçu pour une souscription Stripe inconnu: {}", subscription.getId()));
+                // Normal après la suppression d'un compte : l'abonnement a été résilié par BYCONTRACT avant la suppression de l'utilisateur
+                () -> log.warn("Webhook customer.subscription.deleted reçu pour une souscription Stripe inconnue (compte supprimé ?): {}", subscription.getId()));
     }
 
     // --- 4. ÉCHEC DE PAIEMENT ---
@@ -297,6 +302,47 @@ public class StripeWebhookService {
             emailRepository.sendPaymentFailedEmail(user.getEmail(), user.getFirstName(), invoice.getHostedInvoiceUrl());
         },
                 () -> log.error("Webhook invoice.payment_failed reçu pour un client Stripe inconnu: {}", idCustomer));
+    }
+
+    @Transactional
+    public void handleSetupIntentSucceeded(Event event) {
+        SetupIntent setupIntent;
+        try {
+            setupIntent = (SetupIntent) event.getDataObjectDeserializer().deserializeUnsafe();
+        } catch (Exception e) {
+            log.error("Echec de la lecture de l'objet SetupIntent", e);
+            return;
+        }
+
+        String stripeIdCustomer = setupIntent.getCustomer();
+        String idPaymentMethod = setupIntent.getPaymentMethod();
+        if (stripeIdCustomer == null || idPaymentMethod == null) {
+            return;
+        }
+
+        try {
+            Customer customer = Customer.retrieve(stripeIdCustomer);
+            boolean hasDefault = customer.getInvoiceSettings() != null && customer.getInvoiceSettings().getDefaultPaymentMethod() != null;
+            // Ne remplace jamais une carte par défaut déjà définie
+            if (hasDefault) {
+                return;
+            }
+
+            customer.update(CustomerUpdateParams.builder()
+                    .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder().setDefaultPaymentMethod(idPaymentMethod).build())
+                    .build());
+            PaymentMethod paymentMethod = PaymentMethod.retrieve(idPaymentMethod);
+
+            userRepository.findByStripeIdCustomerForUpdate(stripeIdCustomer).ifPresent(user -> {
+                if (paymentMethod.getCard() != null) {
+                    user.setCardData(paymentMethod.getCard().getBrand(), paymentMethod.getCard().getLast4());
+                    userRepository.updateUser(user);
+                }
+            });
+        } catch (StripeException e) {
+            log.error("Impossible de définir la carte par défaut du client {} après setup_intent.succeeded", stripeIdCustomer, e);
+            throw new IllegalStateException("Echec Stripe : le webhook sera rejoué", e);
+        }
     }
 
     @Transactional

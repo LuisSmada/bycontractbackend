@@ -21,6 +21,8 @@ public record CreateContractCommand(
 		ContractType contractType,
 		ContractStatus contractStatus,
 		BigDecimal value,
-		Boolean autoRenew
+		Boolean autoRenew,
+		Integer noticePeriodDays,
+		Integer renewalPeriodMonths
 ) {
 }

@@ -23,6 +23,9 @@ public record UpdateContractCommand (
          ContractType contractType,
          ContractStatus contractStatus,
         BigDecimal value,
-        Boolean autoRenew
+        Boolean autoRenew,
+        Integer noticePeriodDays,
+        Integer renewalPeriodMonths,
+        Boolean archived
 ){
 }

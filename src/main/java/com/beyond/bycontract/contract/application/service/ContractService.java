@@ -10,28 +10,39 @@ import com.beyond.bycontract.contract.application.dto.CreateContractCommand;
 import com.beyond.bycontract.contract.application.dto.FindContractResponse;
 import com.beyond.bycontract.contract.application.dto.UpdateContractCommand;
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
+import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.contract.presentation.dto.UpdateContractRequest;
+import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.shared.infrastructure.S3StorageService;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
+import com.beyond.bycontract.shared.utils.TransactionUtils;
+import com.beyond.bycontract.signature.application.service.SignatureService;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDateTime;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ContractService {
 
 	private final ContractRepository repository;
@@ -39,6 +50,9 @@ public class ContractService {
 	private final CompanyRepository companyRepository;
 	private final ParticularStakeholderRepository particularStakeholderRepository;
 	private final S3StorageService s3StorageService;
+	private final SignatureService signatureService;
+	private final DeadlineSyncService deadlineSyncService;
+	private final Clock clock;
 
 	@Transactional
 	public ContractResponse create(CreateContractCommand command) throws Exception {
@@ -56,7 +70,7 @@ public class ContractService {
 		} else if (command.idParticularStakeholder() != null) {
 			ParticularStakeholder particular = particularStakeholderRepository
 					.getParticularStakeholderById(command.idParticularStakeholder())
-					.orElseThrow(() -> new RuntimeException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
+					.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
 			AuthorizationUtils.verifyOwnership(particular.getIdCreator(), author.getId());
 			particularDto = new ContractResponse.ParticularStakeholderDto(
 					particular.getId(),
@@ -77,6 +91,8 @@ public class ContractService {
 				command.effectiveDate(),
 				command.expirationDate(),
 				command.autoRenew(),
+				command.noticePeriodDays(),
+				command.renewalPeriodMonths(),
 				command.value(),
 				command.bodyJson(),
 				command.bodyText()
@@ -96,13 +112,34 @@ public class ContractService {
 				savedContract.getModifiedAt(),
 				savedContract.getExpirationDate(),
 				savedContract.getIdTemplate(),
-				savedContract.getValue()
+				savedContract.getValue(),
+				savedContract.isArchived(),
+				savedContract.getAutoRenew(),
+				savedContract.getNoticePeriodDays(),
+				savedContract.getRenewalPeriodMonths()
 		);
 
 	}
 
-	public void deleteContractById(UUID id) {
+	@Transactional
+	public void deleteContractById(UUID id, UUID idRequester) {
+		Contract contract = repository.getContractById(id).orElseThrow(() -> new ContractNotfoundException(id));
+		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
+		contract.assertDeletable();
+		// Annule la demande DocuSeal en cours et supprime l'historique de signature
+		signatureService.deleteRequestsOfContract(id);
+		deadlineSyncService.deleteForContract(id);
 		repository.deleteContractById(id);
+		// Un contrat non signé n'a normalement pas de fichier, mais on ne laisse aucun objet orphelin
+		TransactionUtils.afterCommit(() -> deleteContractFilesQuietly(id));
+	}
+
+	private void deleteContractFilesQuietly(UUID idContract) {
+		try {
+			s3StorageService.deletePrefix("contracts/" + idContract + "/");
+		} catch (RuntimeException e) {
+			log.error("Fichiers S3 du contrat {} non supprimés : à nettoyer manuellement", idContract, e);
+		}
 	}
 
 	public List<ContractResponse> getAllContracts(UUID idCreator) {
@@ -124,6 +161,7 @@ public class ContractService {
 		//COMPANIES
 		Set<UUID> idCompanies = contracts.stream()
 				.map(Contract::getIdCompany)
+				.filter(Objects::nonNull)
 				.collect(Collectors.toSet());
 
 		Map<UUID, Company> companiesById = idCompanies.isEmpty()
@@ -135,6 +173,7 @@ public class ContractService {
 		//PARTICULAR STAKEHOLDERS
 		Set<UUID> idParticularStakeholders = contracts.stream()
 				.map(Contract::getIdParticularStakeholder)
+				.filter(Objects::nonNull)
 				.collect(Collectors.toSet());
 
 		Map<UUID, ParticularStakeholder> particularStakeholdersById = idParticularStakeholders.isEmpty()
@@ -154,7 +193,7 @@ public class ContractService {
 
 			ContractResponse.ParticularStakeholderDto particularStakeholderDto = null;
 			if(contract.getIdParticularStakeholder() != null) {
-				ParticularStakeholder particularStakeholder = Optional.ofNullable(particularStakeholdersById.get(contract.getIdParticularStakeholder())).orElseThrow(() -> new RuntimeException("No particular stakeholder found with id: " + contract.getIdParticularStakeholder()));
+				ParticularStakeholder particularStakeholder = Optional.ofNullable(particularStakeholdersById.get(contract.getIdParticularStakeholder()))				.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + contract.getIdParticularStakeholder()));
 				particularStakeholderDto = new ContractResponse.ParticularStakeholderDto(particularStakeholder.getId(), particularStakeholder.getFirstName(), particularStakeholder.getLastName(), particularStakeholder.getEmail());
 			}
 
@@ -170,7 +209,11 @@ public class ContractService {
 					contract.getModifiedAt(),
 					contract.getExpirationDate(),
 					contract.getIdTemplate(),
-					contract.getValue()
+					contract.getValue(),
+					contract.isArchived(),
+					contract.getAutoRenew(),
+					contract.getNoticePeriodDays(),
+					contract.getRenewalPeriodMonths()
 			);
 		}).toList();
 	}
@@ -208,7 +251,7 @@ public class ContractService {
 		if (contract.getIdParticularStakeholder() != null) {
 			ParticularStakeholder particularStakeholder = particularStakeholderRepository
 					.getParticularStakeholderById(contract.getIdParticularStakeholder())
-					.orElseThrow(() -> new RuntimeException("No particular stakeholder found with id: " + contract.getIdParticularStakeholder()));
+					.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + contract.getIdParticularStakeholder()));
 
 			particularDto = new FindContractResponse.ParticularStakeholderDto(
 					particularStakeholder.getId(),
@@ -239,7 +282,11 @@ public class ContractService {
 						contract.getContractContent().getSignedPdfKey(),
 						contract.getContractContent().getModifiedAt()
 				),
-				contract.getIdTemplate()
+				contract.getIdTemplate(),
+				contract.isArchived(),
+				contract.getNoticePeriodDays(),
+				contract.getSignedAt(),
+				contract.getRenewalPeriodMonths()
 		);
 	}
 
@@ -251,54 +298,133 @@ public class ContractService {
 
 	}
 
+	@Transactional
 	public FindContractResponse updateContractById(UpdateContractCommand command) {
 		Contract contract = repository.getContractById(command.idContract()).orElseThrow(() -> new ContractNotfoundException(command.idContract()));
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), command.idRequester());
 
-		if (command.idCompany() != null) {
-			Company company = companyRepository.getCompanyById(command.idCompany())
-					.orElseThrow(() -> new CompanyNotFoundException("No company found with id: " + command.idCompany()));
-			AuthorizationUtils.verifyOwnership(company.getIdCreator(), command.idRequester());
-		} else if (command.idParticularStakeholder() != null) {
-			ParticularStakeholder particular = particularStakeholderRepository.getParticularStakeholderById(command.idParticularStakeholder())
-					.orElseThrow(() -> new RuntimeException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
-			AuthorizationUtils.verifyOwnership(particular.getIdCreator(), command.idRequester());
+		boolean hasContentChanges = command.name() != null
+				|| command.idCompany() != null
+				|| command.idParticularStakeholder() != null
+				|| command.bodyText() != null
+				|| command.bodyJson() != null
+				|| command.effectiveDate() != null
+				|| command.expirationDate() != null
+				|| command.contractType() != null
+				|| command.value() != null
+				|| command.autoRenew() != null
+				|| command.renewalPeriodMonths() != null
+				|| command.noticePeriodDays() != null;
+		boolean hasContractChanges = hasContentChanges || command.contractStatus() != null;
+
+		boolean hasPendingSignature = signatureService.hasPendingRequest(contract.getId());
+		boolean leavesAwaitingSignature = command.contractStatus() != null && command.contractStatus() != ContractStatus.AWAITING_SIGNATURE;
+
+		// Le document envoyé en signature est figé : pour le modifier, il faut d'abord repasser le contrat en brouillon ou en relecture
+		if (hasPendingSignature && hasContentChanges && !leavesAwaitingSignature) {
+			throw new ContractStateException("Le contrat est en cours de signature : repassez-le en brouillon ou en relecture pour le modifier.");
 		}
 
-		contract.update(
-				command.name(),
-				command.contractType(),
-				command.contractStatus(),
-				command.idCompany(),
-				command.idParticularStakeholder(),
-				command.effectiveDate(),
-				command.expirationDate(),
-				command.autoRenew(),
-				command.value(),
-				command.bodyJson(),
-				command.bodyText()
-		);
+		if (hasContractChanges) {
+			// Refus avant tout accès aux parties : un contrat verrouillé n'est jamais modifiable
+			contract.assertEditable();
+
+			if (command.idCompany() != null) {
+				Company company = companyRepository.getCompanyById(command.idCompany())
+						.orElseThrow(() -> new CompanyNotFoundException("No company found with id: " + command.idCompany()));
+				AuthorizationUtils.verifyOwnership(company.getIdCreator(), command.idRequester());
+			} else if (command.idParticularStakeholder() != null) {
+				ParticularStakeholder particular = particularStakeholderRepository.getParticularStakeholderById(command.idParticularStakeholder())
+						.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + command.idParticularStakeholder()));
+				AuthorizationUtils.verifyOwnership(particular.getIdCreator(), command.idRequester());
+			}
+
+			contract.update(
+					command.name(),
+					command.contractType(),
+					command.contractStatus(),
+					command.idCompany(),
+					command.idParticularStakeholder(),
+					command.effectiveDate(),
+					command.expirationDate(),
+					command.autoRenew(),
+					command.noticePeriodDays(),
+					command.renewalPeriodMonths(),
+					command.value(),
+					command.bodyJson(),
+					command.bodyText()
+			);
+
+			// En quittant l'attente de signature, la demande DocuSeal en cours n'a plus lieu d'être
+			if (hasPendingSignature && contract.getContractStatus() != ContractStatus.AWAITING_SIGNATURE) {
+				signatureService.cancelPendingRequest(contract.getId());
+			}
+		}
+
+		if (command.archived() != null) {
+			contract.changeArchived(command.archived());
+		}
 
 		Contract updatedContract = repository.updateContract(contract);
+		// Archiver clôt les échéances système, désarchiver les recrée si besoin
+		if (command.archived() != null) {
+			deadlineSyncService.syncForContract(updatedContract.getId());
+		}
 
 		return buildFindContractResponse(updatedContract);
 	}
 
-	public FindContractResponse uploadSignedContract(UUID idContract, MultipartFile file, UUID idRequester) {
+	@Transactional
+	public FindContractResponse uploadSignedContract(UUID idContract, MultipartFile file, LocalDate signedAt, UUID idRequester) {
 		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
 
-		// 3. Vérifier que c'est bien un PDF
-		if (!"application/pdf".equals(file.getContentType())) {
+		// On refuse avant l'upload S3 pour ne pas laisser de fichier orphelin
+		contract.assertCanBeSigned();
+		LocalDate today = LocalDate.now(clock);
+		// Avant l'upload S3 : une date invalide ne doit pas laisser de fichier orphelin
+		Contract.validateSignedAt(signedAt, today);
+
+		if (!isPdf(file)) {
 			throw new IllegalArgumentException("Seuls les fichiers PDF sont acceptés");
 		}
 
+		// Signé hors de l'application : la demande DocuSeal éventuelle n'a plus lieu d'être
+		signatureService.cancelPendingRequest(idContract);
+
 		String s3Key = s3StorageService.uploadSignedContract(idContract, file);
-		contract.markAsSigned(s3Key);
+		contract.markAsSigned(s3Key, signedAt, today);
 
 		Contract updatedContract = repository.updateContract(contract);
+		deadlineSyncService.syncForContract(idContract);
 
 		return buildFindContractResponse(updatedContract);
+	}
+
+	// Le content-type est déclaré par le client : on vérifie aussi la signature du fichier ("%PDF-")
+	private boolean isPdf(MultipartFile file) {
+		if (!"application/pdf".equals(file.getContentType())) {
+			return false;
+		}
+		try (InputStream in = file.getInputStream()) {
+			return Arrays.equals(in.readNBytes(5), "%PDF-".getBytes(StandardCharsets.US_ASCII));
+		} catch (IOException e) {
+			throw new IllegalArgumentException("Impossible de lire le fichier fourni");
+		}
+	}
+
+	@Transactional
+	public FindContractResponse terminateContract(UUID idContract, UUID idRequester) {
+		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
+		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
+
+		contract.terminate();
+
+		Contract terminated = repository.updateContract(contract);
+		// Les échéances système ouvertes sont clôturées
+		deadlineSyncService.syncForContract(idContract);
+
+		return buildFindContractResponse(terminated);
 	}
 
 	public String getSignedPdfUrl(UUID idContract, UUID idRequester) {

@@ -7,6 +7,7 @@ import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResp
 import com.beyond.bycontract.subscription.application.service.SubscriptionService;
 import com.beyond.bycontract.subscription.presentation.dto.CheckoutRequest;
 import com.beyond.bycontract.subscription.presentation.dto.CustomerPortalRequest;
+import com.beyond.bycontract.subscription.presentation.dto.PaymentMethodRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -69,6 +70,19 @@ public class SubscriptionController {
     ) {
         subscriptionService.reactivateSubscription(currentUser.getId());
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/setup-intent")
+    public ResponseEntity<Map<String, String>> createSetupIntent(@AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(Map.of("clientSecret", subscriptionService.createSetupIntent(currentUser.getId())));
+    }
+
+    @PutMapping("/payment-method")
+    public ResponseEntity<SubscriptionStatusResponse> updatePaymentMethod(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @Valid @RequestBody PaymentMethodRequest request
+    ) {
+        return ResponseEntity.ok(subscriptionService.updatePaymentMethod(currentUser.getId(), request.paymentMethodId()));
     }
 
     @GetMapping("/details")

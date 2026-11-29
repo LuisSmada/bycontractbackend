@@ -67,6 +67,18 @@ public class ContractEntity {
 
 	@Column(name = "auto_renew")
 	private Boolean autoRenew;
+
+	@Column(name = "notice_period_days")
+	private Integer noticePeriodDays;
+
+	@Column(name = "archived", nullable = false)
+	private boolean archived;
+
+	@Column(name = "signed_at")
+	private LocalDate signedAt;
+
+	@Column(name = "renewal_period_months")
+	private Integer renewalPeriodMonths;
 	//Montant du contract
 	@Column(precision = 12, scale = 2)
 	private BigDecimal value;

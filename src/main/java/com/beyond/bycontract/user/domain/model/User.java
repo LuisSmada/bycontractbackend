@@ -106,11 +106,26 @@ public class User {
 	}
 
 	public boolean hasActiveSubscription() {
+		return canWrite();
+	}
+
+	/**
+	 * Un utilisateur ne peut créer ou modifier des données que s'il est abonné ou en essai valide.
+	 * canceled, past_due, inactive (essai expiré), unpaid, incomplete... : lecture seule.
+	 * "cancel_at_period_end" reste payé jusqu'à la fin de la période.
+	 */
+	public boolean canWrite() {
 		if (this.role == UserRole.SUPER_ADMIN) {
 			return true; // Le SUPER_ADMIN a toujours accès
 		}
-		return "active".equals(this.stripeSubscriptionStatus) ||
-				"trialing".equals(this.stripeSubscriptionStatus);
+		if (this.stripeSubscriptionStatus == null) {
+			return false;
+		}
+		return switch (this.stripeSubscriptionStatus) {
+			case "active", "cancel_at_period_end" -> true;
+			case "trialing" -> !isTrialExpired();
+			default -> false;
+		};
 	}
 
 	public boolean isTrialExpired() {

@@ -1,10 +1,13 @@
 package com.beyond.bycontract.contract.presentation.dto;
 
 import com.beyond.bycontract.contract.application.dto.CreateContractCommand;
+import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -24,7 +27,9 @@ public record CreateContractRequest(
 		@NotNull ContractType contractType,
 		@NotNull ContractStatus status,
 		BigDecimal value,
-		Boolean autoRenew
+		Boolean autoRenew,
+		@Min(0) @Max(Contract.MAX_NOTICE_PERIOD_DAYS) Integer noticePeriodDays,
+		@Min(1) @Max(Contract.MAX_RENEWAL_PERIOD_MONTHS) Integer renewalPeriodMonths
 ) {
 
 	@AssertTrue(message = "Vous devez fournir soit idCompany, soit idParticularStakeholder (un seul des deux).")
@@ -46,7 +51,9 @@ public record CreateContractRequest(
 				this.contractType(),
 				this.status(),
 				this.value(),
-				this.autoRenew != null ? this.autoRenew : false
+				this.autoRenew != null ? this.autoRenew : false,
+				this.noticePeriodDays,
+				this.renewalPeriodMonths
 		);
 	}
 }

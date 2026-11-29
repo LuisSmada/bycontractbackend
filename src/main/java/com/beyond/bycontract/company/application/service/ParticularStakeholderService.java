@@ -7,6 +7,8 @@ import com.beyond.bycontract.company.domain.exception.CompanyNotFoundException;
 import com.beyond.bycontract.company.domain.model.Company;
 import com.beyond.bycontract.company.domain.model.ParticularStakeholder;
 import com.beyond.bycontract.company.domain.repository.ParticularStakeholderRepository;
+import com.beyond.bycontract.shared.exception.ConflictException;
+import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
@@ -53,7 +55,7 @@ public class ParticularStakeholderService {
     @Transactional
     public ParticularStakeholderResponse create(CreateParticularStakeholderCommand command) {
         if (repository.existsByEmail(command.email())) {
-            throw new RuntimeException("Un tiers particulier avec cet email existe déjà : " + command.email());
+            throw new ConflictException("Un tiers particulier avec cet email existe déjà : " + command.email());
             // Idéalement, crée une exception personnalisée comme EmailAlreadyExistsException
         }
 
@@ -74,7 +76,7 @@ public class ParticularStakeholderService {
 
     public ParticularStakeholderResponse getById(UUID id, UUID idRequester) {
         ParticularStakeholder stakeholder = repository.getParticularStakeholderById(id)
-                .orElseThrow(() -> new RuntimeException("Tiers particulier introuvable avec l'id : " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Tiers particulier introuvable avec l'id : " + id));
         AuthorizationUtils.verifyOwnership(stakeholder.getIdCreator(), idRequester);
 
         return buildResponse(stakeholder);
@@ -92,13 +94,14 @@ public class ParticularStakeholderService {
 
 
     @Transactional
-    public ParticularStakeholderResponse updateById(UUID id, UpdateParticularStakeholderCommand command) {
+    public ParticularStakeholderResponse updateById(UUID id, UUID idRequester, UpdateParticularStakeholderCommand command) {
         ParticularStakeholder existingStakeholder = repository.getParticularStakeholderById(id)
-                .orElseThrow(() -> new RuntimeException("Tiers particulier introuvable avec l'id : " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Tiers particulier introuvable avec l'id : " + id));
+        AuthorizationUtils.verifyOwnership(existingStakeholder.getIdCreator(), idRequester);
 
         if (command.email() != null && !command.email().equals(existingStakeholder.getEmail())) {
             if (repository.existsByEmail(command.email())) {
-                throw new RuntimeException("Cet email est déjà utilisé par un autre tiers particulier.");
+                throw new ConflictException("Cet email est déjà utilisé par un autre tiers particulier.");
             }
         }
 
@@ -116,7 +119,7 @@ public class ParticularStakeholderService {
 
     @Transactional
     public void deleteById(UUID id, UUID idRequester) {
-        ParticularStakeholder particularStakeholder = repository.getParticularStakeholderById(id).orElseThrow(() -> new RuntimeException("No particular found with id"+ id));
+        ParticularStakeholder particularStakeholder = repository.getParticularStakeholderById(id).orElseThrow(() -> new ResourceNotFoundException("No particular found with id"+ id));
         AuthorizationUtils.verifyOwnership(particularStakeholder.getIdCreator(), idRequester);
         repository.deleteById(id);
     }

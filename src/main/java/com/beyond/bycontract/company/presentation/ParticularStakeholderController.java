@@ -54,9 +54,10 @@ public class ParticularStakeholderController {
     @PatchMapping("/{id}")
     public ParticularStakeholderResponse update(
             @PathVariable UUID id,
-            @RequestBody UpdateParticularStakeholderRequest request
+            @RequestBody UpdateParticularStakeholderRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        return service.updateById(id, request.toCommand());
+        return service.updateById(id, currentUser.getId(), request.toCommand());
     }
 
     @DeleteMapping("/{id}")

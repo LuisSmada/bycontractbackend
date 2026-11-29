@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -54,6 +55,7 @@ public class UserController {
 	)
 	@Parameter(name = "saveUserDto", description = "User information to be added", required = true)
 	@PostMapping
+	@PreAuthorize("hasAuthority('ADMIN')")
 	public UserResponse createUser(@RequestBody CreateUserRequest request) {
 		return userService.createUser(request.toCommand());
 	}
@@ -73,6 +75,7 @@ public class UserController {
 	)
 	@Parameter(name = "id", description = "ID of the user to find", required = true, example = "1")
 	@GetMapping("{id}")
+	@PreAuthorize("hasAuthority('ADMIN') or #id == principal.id")
 	public UserResponse getUserById(@PathVariable UUID id) {
 		return userService.getUserById(id);
 	}
@@ -88,6 +91,7 @@ public class UserController {
 	)
 	@Parameter(name = "id", description = "ID of the user to be deleted", required = true, example = "1")
 	@DeleteMapping("{id}")
+	@PreAuthorize("hasAuthority('ADMIN') or #id == principal.id")
 	public void deleteUserbyId(@PathVariable UUID id) {
 		userService.deleteUserById(id);
 	}

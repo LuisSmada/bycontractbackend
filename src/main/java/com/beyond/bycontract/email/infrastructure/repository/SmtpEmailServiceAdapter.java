@@ -1,6 +1,7 @@
 package com.beyond.bycontract.email.infrastructure.repository;
 
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
+import com.beyond.bycontract.shared.exception.ExternalServiceException;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -45,7 +46,7 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
             log.info("Email '{}' envoye avec succes a {}", templateName, toEmail);
         }catch (MessagingException e) {
             log.error("Échec de l'envoi de l'email '{}' à {}", templateName, toEmail, e);
-            throw new RuntimeException("Erreur technique lors de l'envoi de l'email.");
+            throw new ExternalServiceException("Erreur technique lors de l'envoi de l'email.", e);
         }
     }
 

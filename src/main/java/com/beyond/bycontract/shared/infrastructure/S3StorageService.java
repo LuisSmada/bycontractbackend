@@ -7,17 +7,26 @@ import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class S3StorageService {
@@ -62,6 +71,44 @@ public class S3StorageService {
                 .getObjectRequest(getObjectRequest).build();
 
         return s3Presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    // Garde-fou : on ne supprime que les dossiers "media/{idUser}/" et "contracts/{idContrat}/"
+    private static final Pattern DELETABLE_PREFIX = Pattern.compile("^(media|contracts)/[0-9a-fA-F-]{36}/$");
+
+    /**
+     * Supprime tous les objets d'un dossier S3 et retourne leur nombre. Lève une exception si S3 refuse une suppression.
+     */
+    public int deletePrefix(String prefix) {
+        if (prefix == null || !DELETABLE_PREFIX.matcher(prefix).matches()) {
+            throw new IllegalArgumentException("Préfixe S3 non autorisé : " + prefix);
+        }
+
+        int deleted = 0;
+        ListObjectsV2Request listRequest = ListObjectsV2Request.builder().bucket(bucketName).prefix(prefix).build();
+
+        // Chaque page contient au plus 1000 objets, soit la limite d'un DeleteObjects
+        for (ListObjectsV2Response page : s3Client.listObjectsV2Paginator(listRequest)) {
+            if (page.contents().isEmpty()) {
+                continue;
+            }
+
+            List<ObjectIdentifier> identifiers = page.contents().stream()
+                    .map(object -> ObjectIdentifier.builder().key(object.key()).build())
+                    .toList();
+
+            DeleteObjectsResponse response = s3Client.deleteObjects(DeleteObjectsRequest.builder()
+                    .bucket(bucketName)
+                    .delete(Delete.builder().objects(identifiers).quiet(true).build())
+                    .build());
+
+            if (response.hasErrors() && !response.errors().isEmpty()) {
+                S3Error error = response.errors().get(0);
+                throw new IllegalStateException("Suppression S3 partielle (" + error.key() + ") : " + error.message());
+            }
+            deleted += identifiers.size();
+        }
+        return deleted;
     }
 
     public record S3ObjectContent(byte[] content, String contentType) {}

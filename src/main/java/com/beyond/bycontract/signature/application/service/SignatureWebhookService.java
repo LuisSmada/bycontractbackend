@@ -1,0 +1,160 @@
+package com.beyond.bycontract.signature.application.service;
+
+import com.beyond.bycontract.contract.domain.model.Contract;
+import com.beyond.bycontract.contract.domain.model.ContractStatus;
+import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.notification.application.service.NotificationService;
+import com.beyond.bycontract.notification.domain.model.NotificationType;
+import com.beyond.bycontract.shared.infrastructure.S3StorageService;
+import com.beyond.bycontract.signature.application.port.SignatureGateway;
+import com.beyond.bycontract.signature.application.port.SignatureGateway.SubmissionState;
+import com.beyond.bycontract.signature.domain.model.SignatureRequest;
+import com.beyond.bycontract.signature.domain.repository.SignatureRequestRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class SignatureWebhookService {
+
+	private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+
+	private final SignatureRequestRepository requestRepository;
+	private final ContractRepository contractRepository;
+	private final SignatureGateway gateway;
+	private final S3StorageService storageService;
+	private final DeadlineSyncService deadlineSyncService;
+	private final NotificationService notificationService;
+	private final Clock clock;
+
+	/**
+	 * Traite un évènement DocuSeal déjà authentifié. Tous les évènements sont idempotents : DocuSeal rejoue un webhook en échec.
+	 * Une exception provoque une réponse 500, donc un nouvel essai de DocuSeal.
+	 */
+	@Transactional
+	public void handle(JsonNode payload) {
+		String eventType = payload.path("event_type").asText("");
+		JsonNode data = payload.path("data");
+
+		switch (eventType) {
+			case "form.completed" -> onSignerCompleted(data);
+			case "form.declined" -> onDeclined(data);
+			case "submission.completed" -> onSubmissionCompleted(data.path("id").asText(""));
+			case "submission.expired" -> pending(data.path("id").asText("")).ifPresent(request -> {
+				request.expire();
+				requestRepository.save(request);
+				notifyOwner(request, NotificationType.SIGNATURE_EXPIRED, "Demande de signature expirée : ");
+			});
+			// Archivée depuis la console DocuSeal : une annulation faite par BYCONTRACT n'est plus PENDING ici
+			case "submission.archived" -> pending(data.path("id").asText("")).ifPresent(request -> {
+				request.cancel();
+				requestRepository.save(request);
+			});
+			default -> log.debug("Évènement DocuSeal ignoré : {}", eventType);
+		}
+	}
+
+	private void onSignerCompleted(JsonNode data) {
+		pending(data.path("submission").path("id").asText("")).ifPresent(request -> {
+			request.markSignerCompleted(data.path("role").asText(""), Instant.now());
+			requestRepository.save(request);
+		});
+	}
+
+	private void onDeclined(JsonNode data) {
+		pending(data.path("submission").path("id").asText("")).ifPresent(request -> {
+			String reason = data.path("decline_reason").asText(null);
+			request.decline(data.path("role").asText(""), reason != null && reason.length() > 1000 ? reason.substring(0, 1000) : reason);
+			requestRepository.save(request);
+			notifyOwner(request, NotificationType.SIGNATURE_DECLINED, "Signature refusée : ");
+		});
+	}
+
+	private void notifyOwner(SignatureRequest request, NotificationType type, String titlePrefix) {
+		contractRepository.getContractById(request.getIdContract()).ifPresent(contract ->
+				notificationService.notify(contract.getIdAuthor(), type, titlePrefix + contract.getName(),
+						titlePrefix + contract.getName() + ".", contract.getId(), null));
+	}
+
+	private void onSubmissionCompleted(String externalId) {
+		Optional<SignatureRequest> found = pending(externalId);
+		if (found.isEmpty()) {
+			return;
+		}
+		SignatureRequest request = found.get();
+
+		// On relit l'état chez DocuSeal plutôt que de faire confiance aux URLs du webhook
+		SubmissionState state = gateway.getSubmission(externalId);
+		if (!"completed".equals(state.status()) || state.signedDocumentUrl() == null) {
+			throw new IllegalStateException("La demande " + externalId + " n'est pas encore finalisée chez DocuSeal.");
+		}
+
+		byte[] signedPdf = gateway.download(state.signedDocumentUrl());
+		if (!startsWithPdfMagic(signedPdf)) {
+			throw new IllegalStateException("Le document signé reçu pour la demande " + externalId + " n'est pas un PDF.");
+		}
+
+		// Clés déterministes : un rejeu du webhook écrase les mêmes objets au lieu d'en créer d'autres
+		String signedKey = "contracts/%s/signed_%s.pdf".formatted(request.getIdContract(), externalId);
+		storageService.uploadBytes(signedKey, signedPdf, "application/pdf");
+
+		String auditKey = null;
+		if (state.auditLogUrl() != null) {
+			auditKey = "contracts/%s/audit_%s.pdf".formatted(request.getIdContract(), externalId);
+			storageService.uploadBytes(auditKey, gateway.download(state.auditLogUrl()), "application/pdf");
+		}
+
+		request.complete(signedKey, auditKey, SignatureService.sha256Hex(signedPdf));
+		requestRepository.save(request);
+
+		Optional<Contract> contract = contractRepository.getContractById(request.getIdContract());
+		if (contract.isPresent() && contract.get().getContractStatus() == ContractStatus.AWAITING_SIGNATURE) {
+			contract.get().markAsSigned(signedKey, LocalDate.now(clock));
+			contractRepository.updateContract(contract.get());
+			// Échéances de fin / reconduction / préavis du contrat qui vient d'être signé
+			deadlineSyncService.syncForContract(request.getIdContract());
+			notificationService.notify(contract.get().getIdAuthor(), NotificationType.SIGNATURE_COMPLETED,
+					"Contrat signé : " + contract.get().getName(), "Tous les signataires ont signé « " + contract.get().getName() + " ».",
+					request.getIdContract(), null);
+			log.info("Contrat {} signé via DocuSeal (demande {})", request.getIdContract(), externalId);
+		} else {
+			log.warn("Demande {} terminée mais le contrat {} n'est plus en attente de signature : statut inchangé", externalId, request.getIdContract());
+		}
+	}
+
+	// Verrouille la demande ; inconnue ou déjà traitée : on l'ignore (réponse 200 pour que DocuSeal ne rejoue pas)
+	private Optional<SignatureRequest> pending(String externalId) {
+		if (externalId.isBlank()) {
+			return Optional.empty();
+		}
+		Optional<SignatureRequest> request = requestRepository.findByExternalIdForUpdate(externalId);
+		if (request.isEmpty()) {
+			log.warn("Évènement DocuSeal reçu pour une demande inconnue : {}", externalId);
+			return Optional.empty();
+		}
+		return request.filter(SignatureRequest::isPending);
+	}
+
+	private static boolean startsWithPdfMagic(byte[] content) {
+		if (content.length < PDF_MAGIC.length) {
+			return false;
+		}
+		for (int i = 0; i < PDF_MAGIC.length; i++) {
+			if (content[i] != PDF_MAGIC[i]) {
+				return false;
+			}
+		}
+		return true;
+	}
+}

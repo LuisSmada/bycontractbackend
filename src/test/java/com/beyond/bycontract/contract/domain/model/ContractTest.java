@@ -1,0 +1,234 @@
+package com.beyond.bycontract.contract.domain.model;
+
+import com.beyond.bycontract.contract.domain.exception.ContractStateException;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ContractTest {
+
+	private static final LocalDate TODAY = LocalDate.of(2026, 6, 15);
+
+	private static Contract contractWith(ContractStatus status, LocalDate effectiveDate) {
+		ContractContent content = new ContractContent(JsonNodeFactory.instance.objectNode(), "texte", null, LocalDateTime.now());
+		return new Contract(UUID.randomUUID(), "Contrat", ContractType.SERVICE, status,
+				UUID.randomUUID(), null, UUID.randomUUID(), null,
+				effectiveDate, effectiveDate.plusMonths(12), false, null,
+				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null);
+	}
+
+	private static Contract contractWith(ContractStatus status) {
+		return contractWith(status, TODAY.minusDays(10));
+	}
+
+	private static void rename(Contract contract, ContractStatus newStatus) {
+		contract.update("Nouveau nom", null, newStatus, null, null, null, null, null, null, null, null, null, null);
+	}
+
+	@Test
+	void createRejectsStatusesOnlyTheServerCanSet() {
+		for (ContractStatus status : new ContractStatus[]{ContractStatus.SIGNED, ContractStatus.ACTIVE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
+			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, status,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, null,
+					JsonNodeFactory.instance.objectNode(), "texte"));
+		}
+	}
+
+	@Test
+	void renewalPeriodRequiresAutoRenewAndStaysWithinBounds() {
+		for (int invalid : new int[]{0, 121}) {
+			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, null, invalid, null,
+					JsonNodeFactory.instance.objectNode(), "texte"));
+		}
+		// Sans reconduction automatique : 400
+		assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), false, null, 12, null,
+				JsonNodeFactory.instance.objectNode(), "texte"));
+		assertThrows(IllegalArgumentException.class, () -> contractWith(ContractStatus.DRAFT)
+				.update(null, null, null, null, null, null, null, null, null, 12, null, null, null));
+	}
+
+	@Test
+	void switchingAutoRenewOffClearsTheStoredRenewalPeriod() {
+		Contract contract = contractWith(ContractStatus.DRAFT);
+		contract.update(null, null, null, null, null, null, null, true, null, 12, null, null, null);
+		assertEquals(12, contract.getRenewalPeriodMonths());
+
+		// Partiel : le client ne mentionne pas la durée
+		contract.update(null, null, null, null, null, null, null, false, null, null, null, null, null);
+		assertFalse(contract.getAutoRenew());
+		assertNull(contract.getRenewalPeriodMonths());
+	}
+
+	@Test
+	void createKeepsExpirationDateWhenAutoRenew() {
+		Contract contract = Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, 30, 12, null,
+				JsonNodeFactory.instance.objectNode(), "texte");
+
+		assertEquals(TODAY.plusYears(1), contract.getExpirationDate());
+		assertEquals(30, contract.getNoticePeriodDays());
+		assertEquals(12, contract.getRenewalPeriodMonths());
+		assertFalse(contract.isArchived());
+	}
+
+	@Test
+	void createRejectsExpirationBeforeEffectiveDate() {
+		assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.minusDays(1), false, null, null, null,
+				JsonNodeFactory.instance.objectNode(), "texte"));
+	}
+
+	@Test
+	void createRejectsInvalidNoticePeriod() {
+		for (int invalid : new int[]{-1, Contract.MAX_NOTICE_PERIOD_DAYS + 1}) {
+			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, invalid, null, null,
+					JsonNodeFactory.instance.objectNode(), "texte"));
+		}
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"DRAFT", "IN_REVIEW", "AWAITING_SIGNATURE"})
+	void userCanMoveBetweenDraftReviewAndAwaitingSignature(ContractStatus from) {
+		for (ContractStatus target : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.IN_REVIEW, ContractStatus.AWAITING_SIGNATURE}) {
+			Contract contract = contractWith(from);
+			rename(contract, target);
+			assertEquals(target, contract.getContractStatus());
+		}
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"SIGNED", "ACTIVE", "EXPIRED", "TERMINATED"})
+	void userCannotSetServerOnlyStatus(ContractStatus target) {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE);
+		assertThrows(IllegalArgumentException.class, () -> rename(contract, target));
+		assertEquals(ContractStatus.AWAITING_SIGNATURE, contract.getContractStatus());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"SIGNED", "ACTIVE", "EXPIRED", "TERMINATED"})
+	void lockedContractRejectsAnyModification(ContractStatus locked) {
+		Contract contract = contractWith(locked);
+		assertThrows(ContractStateException.class, () -> rename(contract, null));
+		assertEquals("Contrat", contract.getName());
+		assertThrows(ContractStateException.class, contract::assertDeletable);
+	}
+
+	@Test
+	void updateIsPartialAndKeepsExpirationWithAutoRenew() {
+		Contract contract = contractWith(ContractStatus.DRAFT);
+		LocalDate expiration = contract.getExpirationDate();
+
+		contract.update(null, null, null, null, null, null, null, true, 45, null, null, null, null);
+
+		assertTrue(contract.getAutoRenew());
+		assertEquals(expiration, contract.getExpirationDate());
+		assertEquals(45, contract.getNoticePeriodDays());
+		assertEquals("Contrat", contract.getName());
+	}
+
+	@Test
+	void updateRejectsInconsistentDatesWithoutMutatingTheContract() {
+		Contract contract = contractWith(ContractStatus.DRAFT);
+
+		assertThrows(IllegalArgumentException.class, () ->
+				contract.update("Autre", null, null, null, null, null, contract.getEffectiveDate().minusDays(1), null, null, null, null, null, null));
+		assertEquals("Contrat", contract.getName());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"EXPIRED", "TERMINATED", "DRAFT"})
+	void archivableStatuses(ContractStatus status) {
+		Contract contract = contractWith(status);
+		contract.changeArchived(true);
+		assertTrue(contract.isArchived());
+		contract.changeArchived(false);
+		assertFalse(contract.isArchived());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"IN_REVIEW", "AWAITING_SIGNATURE", "SIGNED", "ACTIVE"})
+	void nonArchivableStatuses(ContractStatus status) {
+		Contract contract = contractWith(status);
+		assertThrows(ContractStateException.class, () -> contract.changeArchived(true));
+		assertFalse(contract.isArchived());
+	}
+
+	@Test
+	void signingRecordsTheDeclaredDateAndRejectsFutureDates() {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE, TODAY.plusDays(10));
+		contract.markAsSigned("key.pdf", TODAY.minusDays(3), TODAY);
+
+		assertEquals(TODAY.minusDays(3), contract.getSignedAt());
+		assertEquals(ContractStatus.SIGNED, contract.getContractStatus());
+
+		Contract other = contractWith(ContractStatus.AWAITING_SIGNATURE);
+		assertThrows(IllegalArgumentException.class, () -> other.markAsSigned("key.pdf", TODAY.plusDays(1), TODAY));
+		assertEquals(ContractStatus.AWAITING_SIGNATURE, other.getContractStatus());
+	}
+
+	@Test
+	void signingBecomesActiveWhenEffectiveDateIsAlreadyReachedEvenIfSignedEarlier() {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE, TODAY.minusDays(1));
+		contract.markAsSigned("key.pdf", TODAY.minusDays(20), TODAY);
+
+		assertEquals(ContractStatus.ACTIVE, contract.getContractStatus());
+		assertEquals(TODAY.minusDays(20), contract.getSignedAt());
+	}
+
+	@Test
+	void signingDefaultsTheSignatureDateToToday() {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE);
+		contract.markAsSigned("key.pdf", TODAY);
+
+		assertEquals(TODAY, contract.getSignedAt());
+	}
+
+	@Test
+	void signingBecomesActiveWhenEffectiveDateIsReached() {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE, TODAY);
+		contract.markAsSigned("key.pdf", TODAY);
+
+		assertEquals(ContractStatus.ACTIVE, contract.getContractStatus());
+		assertEquals("key.pdf", contract.getContractContent().getSignedPdfKey());
+	}
+
+	@Test
+	void signingStaysSignedBeforeEffectiveDate() {
+		Contract contract = contractWith(ContractStatus.AWAITING_SIGNATURE, TODAY.plusDays(1));
+		contract.markAsSigned("key.pdf", TODAY);
+
+		assertEquals(ContractStatus.SIGNED, contract.getContractStatus());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"DRAFT", "IN_REVIEW", "SIGNED", "ACTIVE", "EXPIRED", "TERMINATED"})
+	void onlyAwaitingSignatureContractsCanBeSigned(ContractStatus status) {
+		Contract contract = contractWith(status);
+		assertThrows(ContractStateException.class, () -> contract.markAsSigned("key.pdf", TODAY));
+	}
+
+	@Test
+	void terminateOnlyFromSignedOrActive() {
+		Contract active = contractWith(ContractStatus.ACTIVE);
+		active.terminate();
+		assertEquals(ContractStatus.TERMINATED, active.getContractStatus());
+
+		Contract signed = contractWith(ContractStatus.SIGNED);
+		signed.terminate();
+		assertEquals(ContractStatus.TERMINATED, signed.getContractStatus());
+
+		for (ContractStatus status : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.IN_REVIEW, ContractStatus.AWAITING_SIGNATURE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
+			assertThrows(ContractStateException.class, contractWith(status)::terminate);
+		}
+	}
+}

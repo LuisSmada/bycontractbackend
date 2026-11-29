@@ -25,7 +25,11 @@ public record FindContractResponse(
 		CompanyDto company,
 		ParticularStakeholderDto particularStakeholder,
 		ContractContentDto content,
-		UUID idTemplate
+		UUID idTemplate,
+		boolean archived,
+		Integer noticePeriodDays,
+		LocalDate signedAt,
+		Integer renewalPeriodMonths
 ) {
 	public record AuthorDto(
 			UUID id,

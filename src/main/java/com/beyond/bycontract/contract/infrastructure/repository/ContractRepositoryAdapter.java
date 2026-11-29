@@ -2,6 +2,7 @@ package com.beyond.bycontract.contract.infrastructure.repository;
 
 import com.beyond.bycontract.company.infrastructure.entity.CompanyEntity;
 import com.beyond.bycontract.company.infrastructure.entity.ParticularStakeholderEntity;
+import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.contract.infrastructure.entity.ContractContentEntity;
@@ -40,13 +41,18 @@ public class ContractRepositoryAdapter implements ContractRepository {
 	}
 
 	@Override
+	public List<Contract> getContractsByIds(java.util.Collection<UUID> ids) {
+		return jpaRepository.findAllById(ids).stream().map(mapper::entityToDomain).toList();
+	}
+
+	@Override
 	public Optional<Contract> getContractById(UUID id) {
 		return jpaRepository.findById(id).map(mapper::entityToDomain);
 	}
 
 	@Override
 	public Contract updateContract(Contract contract) {
-		ContractEntity contractEntity = jpaRepository.findById(contract.getId()).orElseThrow(() -> new RuntimeException("Contract not found with id: " + contract.getId()));
+		ContractEntity contractEntity = jpaRepository.findById(contract.getId()).orElseThrow(() -> new ContractNotfoundException(contract.getId()));
 
 		mapper.updateEntityFromDomain(contract, contractEntity);
 
