@@ -26,7 +26,8 @@ public class CompanyService {
 	@Transactional
 	public CompanyResponse create(CreateCompanyCommand command) {
 
-		if (repository.existsBySiret(command.siret())) {
+		if (command.siret() != null && !command.siret().isBlank()
+				&& repository.existsBySiretForCreator(command.idCreator(), command.siret())) {
 			throw new SiretAlreadyExistsException(command.siret());
 		}
 
@@ -107,6 +108,11 @@ public class CompanyService {
 	public CompanyResponse updateCompanyById( UpdateCompanyCommand command) {
 		Company company = repository.getCompanyById(command.idCompany()).orElseThrow(() -> new CompanyNotFoundException(command.idCompany()));
 		AuthorizationUtils.verifyOwnership(company.getIdCreator(), command.idRequester());
+
+		if (command.siret() != null && !command.siret().isBlank()
+				&& repository.existsBySiretForCreatorExcluding(command.idRequester(), command.siret(), command.idCompany())) {
+			throw new SiretAlreadyExistsException(command.siret());
+		}
 
 		//UPDATE VALUES OF THE COMPANY ITSELF
 		company.update(

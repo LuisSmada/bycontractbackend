@@ -23,8 +23,13 @@ public class ParticularStakeholderRepositoryAdapter implements ParticularStakeho
     private final JpaParticularStakeholderRepository jpaRepository;
 
     @Override
-    public boolean existsByEmail(String email) {
-        return jpaRepository.existsByEmail(email);
+    public boolean existsByEmailForCreator(UUID idCreator, String email) {
+        return jpaRepository.existsByCreatorAndEmail(idCreator, email);
+    }
+
+    @Override
+    public boolean existsByEmailForCreatorExcluding(UUID idCreator, String email, UUID excludedId) {
+        return jpaRepository.existsByCreatorAndEmailExcluding(idCreator, email, excludedId);
     }
 
     @Override

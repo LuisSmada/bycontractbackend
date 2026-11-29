@@ -35,14 +35,14 @@ public class TemplateController {
 
 	@GetMapping
 	@ResponseStatus(HttpStatus.OK)
-	public List<TemplateResponse> getAllTemplates() {
-		return service.getAllTemplates();
+	public List<TemplateResponse> getAllTemplates(@AuthenticationPrincipal CustomUserDetails currentUser) {
+		return service.getAllTemplates(currentUser.getId());
 	}
 
 	@GetMapping("{id}")
 	@ResponseStatus(HttpStatus.OK)
-	public FindTemplateResponse findTemplateById(@PathVariable UUID id) {
-		return service.findTemplateById(id);
+	public FindTemplateResponse findTemplateById(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		return service.findTemplateById(id, currentUser.getId());
 	}
 
 	@PatchMapping("/{id}")

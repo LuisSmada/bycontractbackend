@@ -16,7 +16,10 @@ public interface ParticularStakeholderRepository {
     Optional<ParticularStakeholder> getParticularStakeholderById(UUID id);
     ParticularStakeholder updateById(ParticularStakeholder particularStakeholder);
     List<ParticularStakeholder> getAllParticularStakeholders();
-    boolean existsByEmail(String email);
+    // Les emails sont uniques par utilisateur, jamais sur toute la base
+    boolean existsByEmailForCreator(UUID idCreator, String email);
+
+    boolean existsByEmailForCreatorExcluding(UUID idCreator, String email, UUID excludedId);
     List<ParticularStakeholder> getParticularStakeholdersByIdCreator(UUID idCreator);
     List<ParticularStakeholder> getParticularStakeholdersByIds(Collection<UUID> ids);
 }

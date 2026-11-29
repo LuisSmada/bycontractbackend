@@ -54,9 +54,8 @@ public class ParticularStakeholderService {
 
     @Transactional
     public ParticularStakeholderResponse create(CreateParticularStakeholderCommand command) {
-        if (repository.existsByEmail(command.email())) {
-            throw new ConflictException("Un tiers particulier avec cet email existe déjà : " + command.email());
-            // Idéalement, crée une exception personnalisée comme EmailAlreadyExistsException
+        if (command.email() != null && repository.existsByEmailForCreator(command.idRequester(), command.email().trim())) {
+            throw new ConflictException("Vous avez déjà un tiers particulier avec cet email : " + command.email());
         }
 
         verifySubscription(command.idRequester());
@@ -99,10 +98,9 @@ public class ParticularStakeholderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Tiers particulier introuvable avec l'id : " + id));
         AuthorizationUtils.verifyOwnership(existingStakeholder.getIdCreator(), idRequester);
 
-        if (command.email() != null && !command.email().equals(existingStakeholder.getEmail())) {
-            if (repository.existsByEmail(command.email())) {
-                throw new ConflictException("Cet email est déjà utilisé par un autre tiers particulier.");
-            }
+        if (command.email() != null && !command.email().isBlank()
+                && repository.existsByEmailForCreatorExcluding(idRequester, command.email().trim(), id)) {
+            throw new ConflictException("Cet email est déjà utilisé par un autre de vos tiers particuliers.");
         }
 
         existingStakeholder.update(

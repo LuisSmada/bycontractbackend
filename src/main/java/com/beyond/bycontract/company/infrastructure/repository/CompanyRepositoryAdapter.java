@@ -32,13 +32,13 @@ public class CompanyRepositoryAdapter implements CompanyRepository {
 	}
 
 	@Override
-	public Optional<Company> findBySiret(String siret) {
-		return jpaRepository.findBySiret(siret).map(CompanyPersistenceMapper::reconstituteDomain);
+	public boolean existsBySiretForCreator(UUID idCreator, String siret) {
+		return jpaRepository.existsByCreatorAndSiret(idCreator, siret);
 	}
 
 	@Override
-	public boolean existsBySiret(String siret) {
-		return jpaRepository.existsBySiret(siret);
+	public boolean existsBySiretForCreatorExcluding(UUID idCreator, String siret, UUID excludedId) {
+		return jpaRepository.existsByCreatorAndSiretExcluding(idCreator, siret, excludedId);
 	}
 
 	@Override

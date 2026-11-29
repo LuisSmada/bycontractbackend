@@ -26,8 +26,8 @@ public class TemplateRepositoryAdapter implements TemplateRepository {
 	}
 
 	@Override
-	public List<Template> getAllTemplates() {
-		return repository.findAll().stream().map(mapper::entityToDomain).toList();
+	public List<Template> getTemplatesByIdAuthor(UUID idAuthor) {
+		return repository.findAllByUserId(idAuthor).stream().map(mapper::entityToDomain).toList();
 	}
 
 	@Override
