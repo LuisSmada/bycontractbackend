@@ -21,7 +21,11 @@ public record ContractResponse(
 		LocalDateTime modifiedAt,
 		LocalDate expirationDate,
 		UUID idTemplate,
-		BigDecimal value
+		BigDecimal value,
+		Boolean archived,
+		Boolean autoRenew,
+		Integer noticePeriodDays,
+		Integer renewalPeriodMonths
 ) {
 	public record AuthorDto(
 			UUID id,

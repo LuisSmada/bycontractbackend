@@ -1,0 +1,12 @@
+package com.beyond.bycontract.notification.domain.model;
+
+public enum NotificationType {
+	DEADLINE_30_DAYS,
+	DEADLINE_7_DAYS,
+	DEADLINE_DUE_TODAY,
+	DEADLINE_OVERDUE,
+	DEADLINE_REMINDER,
+	SIGNATURE_COMPLETED,
+	SIGNATURE_DECLINED,
+	SIGNATURE_EXPIRED
+}

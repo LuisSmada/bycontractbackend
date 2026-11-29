@@ -1,6 +1,7 @@
 package com.beyond.bycontract.company.infrastructure.repository;
 
 import com.beyond.bycontract.company.domain.model.ParticularStakeholder;
+import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.company.domain.repository.ParticularStakeholderRepository;
 import com.beyond.bycontract.company.infrastructure.entity.ParticularStakeholderEntity;
 import com.beyond.bycontract.company.infrastructure.mapper.ParticularStakeholderPersistenceMapper;
@@ -64,7 +65,7 @@ public class ParticularStakeholderRepositoryAdapter implements ParticularStakeho
     @Override
     public ParticularStakeholder updateById(ParticularStakeholder particularStakeholder) {
         ParticularStakeholderEntity existingEntity = jpaRepository.findById(particularStakeholder.getId())
-                .orElseThrow(() -> new RuntimeException("Tiers particulier introuvable avec l'ID : " + particularStakeholder.getId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Tiers particulier introuvable avec l'ID : " + particularStakeholder.getId()));
 
         existingEntity.setFirstName(particularStakeholder.getFirstName());
         existingEntity.setLastName(particularStakeholder.getLastName());

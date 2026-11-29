@@ -1,6 +1,6 @@
 package com.beyond.bycontract.contract.domain.model;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -13,6 +13,10 @@ import java.util.UUID;
 @Getter
 @AllArgsConstructor
 public class Contract {
+
+	public static final int MAX_NOTICE_PERIOD_DAYS = 3650;
+	public static final int MAX_RENEWAL_PERIOD_MONTHS = 120;
+
 	private UUID id;
 	private String name;
 	private ContractType contractType;
@@ -22,6 +26,7 @@ public class Contract {
 	private UUID idAuthor;
 	private UUID idTemplate;
 	private LocalDate effectiveDate;
+	// Conservée même avec autoRenew : sert alors de date de prochaine reconduction
 	private LocalDate expirationDate;
 	private Boolean autoRenew;
 	//Montant du contract
@@ -30,7 +35,38 @@ public class Contract {
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
 	private Integer version;
+	private boolean archived;
+	// Préavis en jours avant expirationDate
+	private Integer noticePeriodDays;
+	// Date de signature (déclarée à l'upload du PDF signé, ou date de fin de signature DocuSeal)
+	private LocalDate signedAt;
+	// Durée d'une reconduction tacite en mois (1 à 120) ; null sans reconduction automatique
+	private Integer renewalPeriodMonths;
 
+
+	private static void validateDates(LocalDate effectiveDate, LocalDate expirationDate) {
+		if (effectiveDate != null && expirationDate != null && expirationDate.isBefore(effectiveDate)) {
+			throw new IllegalArgumentException("La date d'expiration ne peut pas être antérieure à la date d'effet.");
+		}
+	}
+
+	private static void validateRenewalPeriod(Boolean autoRenew, Integer renewalPeriodMonths) {
+		if (renewalPeriodMonths == null) {
+			return;
+		}
+		if (renewalPeriodMonths < 1 || renewalPeriodMonths > MAX_RENEWAL_PERIOD_MONTHS) {
+			throw new IllegalArgumentException("La durée de reconduction doit être comprise entre 1 et " + MAX_RENEWAL_PERIOD_MONTHS + " mois.");
+		}
+		if (!Boolean.TRUE.equals(autoRenew)) {
+			throw new IllegalArgumentException("La durée de reconduction n'est possible qu'avec la reconduction automatique.");
+		}
+	}
+
+	private static void validateNoticePeriod(Integer noticePeriodDays) {
+		if (noticePeriodDays != null && (noticePeriodDays < 0 || noticePeriodDays > MAX_NOTICE_PERIOD_DAYS)) {
+			throw new IllegalArgumentException("Le préavis doit être compris entre 0 et " + MAX_NOTICE_PERIOD_DAYS + " jours.");
+		}
+	}
 
 	private static void validateStakeholderXor(UUID idCompany, UUID idParticularStakeholder) {
 		boolean hasCompany = idCompany != null;
@@ -40,21 +76,30 @@ public class Contract {
 		}
 	}
 
+	private static void validateUserSettableStatus(ContractStatus status) {
+		if (status == null || !status.isUserSettable()) {
+			throw new IllegalArgumentException("Le statut " + status + " ne peut pas être défini manuellement.");
+		}
+	}
+
 	public static Contract create(
 			String name, ContractType contractType, ContractStatus contractStatus,
 			UUID idCompany, UUID idParticularStakeholder,
 			UUID idAuthor, UUID idTemplate, LocalDate effectiveDate,
-			LocalDate expirationDate, Boolean autoRenew, BigDecimal value,
+			LocalDate expirationDate, Boolean autoRenew, Integer noticePeriodDays, Integer renewalPeriodMonths, BigDecimal value,
 			JsonNode body, String plainText
 	) {
 		validateStakeholderXor(idCompany, idParticularStakeholder);
+		validateUserSettableStatus(contractStatus);
+		validateDates(effectiveDate, expirationDate);
+		validateNoticePeriod(noticePeriodDays);
+		validateRenewalPeriod(autoRenew, renewalPeriodMonths);
 
 		if (body == null && plainText == null) {
-			throw new IllegalStateException("Cannot create a contract without text");
+			throw new IllegalArgumentException("Cannot create a contract without text");
 		}
 
-		ContractContent newContent = new ContractContent(body, plainText, null, LocalDateTime.now());
-		LocalDate finalExpirationDate = Boolean.TRUE.equals(autoRenew) ? null : expirationDate;
+		LocalDateTime now = LocalDateTime.now();
 
 		return new Contract(
 				null,
@@ -66,32 +111,68 @@ public class Contract {
 				idAuthor,
 				idTemplate,
 				effectiveDate,
-				finalExpirationDate,
+				expirationDate,
 				autoRenew,
 				value,
-				newContent,
-				LocalDateTime.now(),
-				LocalDateTime.now(),
-				null
+				new ContractContent(body, plainText, null, now),
+				now,
+				now,
+				null,
+				false,
+				noticePeriodDays,
+				null,
+				renewalPeriodMonths
 		);
 	}
 
-	public void update(String newName, ContractType newContractType, ContractStatus newContractStatus, UUID newIdCompany, UUID newIdParticularStakeholder, LocalDate newEffectiveDate, LocalDate newExpirationDate, Boolean newAutoRenew, BigDecimal newValue, JsonNode newBody, String newPlainText) {
-
-		if(newName != null && !newName.trim().isEmpty()) {
-			this.name = newName;
+	public void assertEditable() {
+		if (contractStatus.isLocked()) {
+			throw new ContractStateException("Un contrat " + contractStatus + " ne peut plus être modifié.");
 		}
+	}
 
-		if(newContractType != null) {
-			this.contractType = newContractType;
+	public void assertDeletable() {
+		if (contractStatus.isLocked()) {
+			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être supprimé.");
 		}
+	}
 
-		if(newContractStatus != null) {
-			this.contractStatus = newContractStatus;
-		}
+	public void update(String newName, ContractType newContractType, ContractStatus newContractStatus, UUID newIdCompany, UUID newIdParticularStakeholder, LocalDate newEffectiveDate, LocalDate newExpirationDate, Boolean newAutoRenew, Integer newNoticePeriodDays, Integer newRenewalPeriodMonths, BigDecimal newValue, JsonNode newBody, String newPlainText) {
+		assertEditable();
 
 		if (newIdCompany != null && newIdParticularStakeholder != null) {
 			throw new IllegalArgumentException("Impossible d'associer à la fois une entreprise et un particulier.");
+		}
+
+		boolean statusChanges = newContractStatus != null && newContractStatus != this.contractStatus;
+		if (statusChanges && !this.contractStatus.canBeChangedByUserTo(newContractStatus)) {
+			throw new IllegalArgumentException("Le statut " + newContractStatus + " ne peut pas être défini manuellement.");
+		}
+
+		// Toutes les validations passent avant toute mutation
+		LocalDate finalEffectiveDate = newEffectiveDate != null ? newEffectiveDate : this.effectiveDate;
+		LocalDate finalExpirationDate = newExpirationDate != null ? newExpirationDate : this.expirationDate;
+		validateDates(finalEffectiveDate, finalExpirationDate);
+		validateNoticePeriod(newNoticePeriodDays);
+
+		// Sans reconduction automatique, la durée de reconduction n'a plus de sens : on l'efface sauf si le client en envoie une (400)
+		Boolean finalAutoRenew = newAutoRenew != null ? newAutoRenew : this.autoRenew;
+		Integer finalRenewalPeriodMonths = newRenewalPeriodMonths != null ? newRenewalPeriodMonths : this.renewalPeriodMonths;
+		if (newRenewalPeriodMonths == null && !Boolean.TRUE.equals(finalAutoRenew)) {
+			finalRenewalPeriodMonths = null;
+		}
+		validateRenewalPeriod(finalAutoRenew, finalRenewalPeriodMonths);
+
+		if (newName != null && !newName.trim().isEmpty()) {
+			this.name = newName;
+		}
+
+		if (newContractType != null) {
+			this.contractType = newContractType;
+		}
+
+		if (statusChanges) {
+			this.contractStatus = newContractStatus;
 		}
 
 		// Bascule propre (XOR préservé)
@@ -103,45 +184,115 @@ public class Contract {
 			this.idCompany = null;
 		}
 
-		if(newEffectiveDate != null) {
-			this.effectiveDate = newEffectiveDate;
-		}
+		this.effectiveDate = finalEffectiveDate;
+		this.expirationDate = finalExpirationDate;
 
-		if(newValue != null) {
-			this.value = newValue;
-		}
-
-		//EXPIRATION DATE CAN BE NULL BECAUSE THE CONTRACT CAN BE AUTORENEWED AND AUTORENEW CAN BE FALSE
 		if (newAutoRenew != null) {
 			this.autoRenew = newAutoRenew;
-			if (Boolean.TRUE.equals(newAutoRenew)) {
-				this.expirationDate = null;
-			} else if (newExpirationDate != null) {
-				this.expirationDate = newExpirationDate;
-			}
 		}
 
-		if (newBody != null && newPlainText != null) {
-			this.contractContent = new ContractContent(newBody, newPlainText, this.contractContent.getSignedPdfKey(), LocalDateTime.now());
+		if (newNoticePeriodDays != null) {
+			this.noticePeriodDays = newNoticePeriodDays;
+		}
+
+		this.renewalPeriodMonths = finalRenewalPeriodMonths;
+
+		if (newValue != null) {			this.value = newValue;
+		}
+
+		if (newBody != null || newPlainText != null) {
+			if (newBody != null) {
+				this.contractContent.setBody(newBody);
+			}
+			if (newPlainText != null) {
+				this.contractContent.setPlainText(newPlainText);
+			}
+			this.contractContent.setModifiedAt(LocalDateTime.now());
 		}
 
 		this.modifiedAt = LocalDateTime.now();
 	}
 
-
-	public void markAsSigned(String s3Key)  {
-		if (contractStatus != ContractStatus.PENDING) {
-			throw new IllegalStateException("Only pending contracts can be signed");
+	// L'archivage est la seule opération autorisée sur un contrat verrouillé
+	public void changeArchived(boolean archive) {
+		if (archive == this.archived) {
+			return;
 		}
 
-		if(s3Key.isEmpty()) {
-			throw new IllegalStateException("The key of s3  should not be null");
+		if (archive && !canBeArchived()) {
+			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être archivé.");
 		}
 
-		this.contractStatus = ContractStatus.SIGNED;
+		this.archived = archive;
+		this.modifiedAt = LocalDateTime.now();
+	}
+
+	// Terminés (EXPIRED, TERMINATED) ou brouillon abandonné
+	public boolean canBeArchived() {
+		return contractStatus == ContractStatus.EXPIRED
+				|| contractStatus == ContractStatus.TERMINATED
+				|| contractStatus == ContractStatus.DRAFT;
+	}
+
+	public void assertCanBeSigned() {
+		if (contractStatus != ContractStatus.AWAITING_SIGNATURE) {
+			throw new ContractStateException("Seul un contrat en attente de signature (AWAITING_SIGNATURE) peut être signé.");
+		}
+	}
+
+	// Envoi en signature : le contrat passe (ou reste) en attente de signature
+	public void requestSignature() {
+		if (archived) {
+			throw new ContractStateException("Un contrat archivé ne peut pas être envoyé en signature.");
+		}
+		if (contractStatus != ContractStatus.DRAFT
+				&& contractStatus != ContractStatus.IN_REVIEW
+				&& contractStatus != ContractStatus.AWAITING_SIGNATURE) {
+			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être envoyé en signature.");
+		}
+
+		this.contractStatus = ContractStatus.AWAITING_SIGNATURE;
+		this.modifiedAt = LocalDateTime.now();
+	}
+
+	// Ne peut pas être dans le futur : on ne signe pas "demain"
+	public static void validateSignedAt(LocalDate signedAt, LocalDate today) {
+		if (signedAt != null && signedAt.isAfter(today)) {
+			throw new IllegalArgumentException("La date de signature ne peut pas être dans le futur.");
+		}
+	}
+
+	public void markAsSigned(String s3Key, LocalDate today) {
+		markAsSigned(s3Key, null, today);
+	}
+
+	/**
+	 * @param signedAt date de signature déclarée (aujourd'hui si absente)
+	 * @param today    la signature est immédiatement effective (ACTIVE) si la date d'effet est atteinte aujourd'hui
+	 */
+	public void markAsSigned(String s3Key, LocalDate signedAt, LocalDate today) {
+		assertCanBeSigned();
+		validateSignedAt(signedAt, today);
+
+		if (s3Key == null || s3Key.isBlank()) {
+			throw new IllegalStateException("The key of s3 should not be null");
+		}
+
+		boolean alreadyEffective = effectiveDate == null || !effectiveDate.isAfter(today);
+		this.contractStatus = alreadyEffective ? ContractStatus.ACTIVE : ContractStatus.SIGNED;
+		this.signedAt = signedAt != null ? signedAt : today;
 		this.modifiedAt = LocalDateTime.now();
 
 		this.contractContent.setSignedPdfKey(s3Key);
 		this.contractContent.setModifiedAt(this.modifiedAt);
+	}
+
+	public void terminate() {
+		if (contractStatus != ContractStatus.SIGNED && contractStatus != ContractStatus.ACTIVE) {
+			throw new ContractStateException("Seul un contrat signé ou actif peut être résilié.");
+		}
+
+		this.contractStatus = ContractStatus.TERMINATED;
+		this.modifiedAt = LocalDateTime.now();
 	}
 }

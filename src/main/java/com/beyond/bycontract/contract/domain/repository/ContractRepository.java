@@ -19,4 +19,6 @@ public interface ContractRepository {
 	void deleteContractById(UUID id);
 
 	List<Contract> getAllContractsByIdCreator(UUID idCreator);
+
+	List<Contract> getContractsByIds(java.util.Collection<UUID> ids);
 }

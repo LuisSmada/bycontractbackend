@@ -43,6 +43,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/api/v1/auth/**").permitAll() //Public routes (login, register)
 						.requestMatchers("/api/v1/webhooks/stripe").permitAll()
+						.requestMatchers("/api/v1/webhooks/docuseal").permitAll() // authentifié par signature HMAC
 						.requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 						.anyRequest().authenticated() //any other requests need a token
 				)

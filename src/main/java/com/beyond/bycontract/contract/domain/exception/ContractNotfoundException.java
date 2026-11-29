@@ -8,6 +8,6 @@ public class ContractNotfoundException extends RuntimeException {
 	}
 
 	public ContractNotfoundException(UUID id) {
-		super("Template with id " + id + " not found");
+		super("Contract with id " + id + " not found");
 	}
 }

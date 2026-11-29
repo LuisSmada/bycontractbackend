@@ -1,6 +1,7 @@
 package com.beyond.bycontract.company.infrastructure.repository;
 
 import com.beyond.bycontract.company.domain.model.Company;
+import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.company.domain.repository.CompanyRepository;
 import com.beyond.bycontract.company.infrastructure.entity.CompanyEntity;
 import com.beyond.bycontract.company.infrastructure.entity.MainContactCompanyEntity;
@@ -63,7 +64,7 @@ public class CompanyRepositoryAdapter implements CompanyRepository {
 	@Override
 	public Company updateCompanyById(Company company) {
 		CompanyEntity entity = jpaRepository.findById(company.getId())
-				.orElseThrow(() -> new RuntimeException("Company entity not found"));
+				.orElseThrow(() -> new ResourceNotFoundException("Company entity not found"));
 
 		// 2. On met à jour les champs de l'entité Entreprise
 		entity.setName(company.getName());

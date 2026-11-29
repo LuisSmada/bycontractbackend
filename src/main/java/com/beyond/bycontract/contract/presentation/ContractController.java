@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -70,17 +72,27 @@ public class ContractController {
 
 	@DeleteMapping("{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void deleteById(@PathVariable UUID id) {
-		service.deleteContractById(id);
+	public void deleteById(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		service.deleteContractById(id, currentUser.getId());
+	}
+
+	@PostMapping("/{id}/terminate")
+	public FindContractResponse terminate(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		return service.terminateContract(id, currentUser.getId());
 	}
 
 	@PostMapping(value="/{id}/signature", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-	public FindContractResponse uploadSignature(@PathVariable UUID id, @RequestParam("file") MultipartFile file, @AuthenticationPrincipal CustomUserDetails currentUser ) {
+	public FindContractResponse uploadSignature(
+			@PathVariable UUID id,
+			@RequestParam("file") MultipartFile file,
+			@RequestParam(value = "signedAt", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate signedAt,
+			@AuthenticationPrincipal CustomUserDetails currentUser
+	) {
 		if(file.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File is empty");
 		}
 
-		return service.uploadSignedContract(id, file, currentUser.getId());
+		return service.uploadSignedContract(id, file, signedAt, currentUser.getId());
 	}
 
 	@GetMapping("/{id}/signature-url")

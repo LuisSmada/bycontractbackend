@@ -8,6 +8,7 @@ import com.beyond.bycontract.auth.domain.repository.PasswordResetTokenRepository
 import com.beyond.bycontract.auth.infrastructure.mapper.PasswordResetTokenPersistenceMapper;
 import com.beyond.bycontract.auth.infrastructure.repository.JpaPasswordResetTokenRepository;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
+import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.shared.security.JwtService;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import com.beyond.bycontract.user.domain.model.User;
@@ -49,7 +50,7 @@ public class AuthService {
 
 	public AuthResponseDto register(RegisterRequestDto registerRequestDto) {
 		if(userRepository.getUserByEmail(registerRequestDto.getEmail()).isPresent()) {
-			throw new RuntimeException("This email already exists");
+			throw new ConflictException("This email already exists");
 		}
 
 		User user = User.create(registerRequestDto.getFirstName(),registerRequestDto.getLastName(), registerRequestDto.getEmail(), passwordEncoder.encode(registerRequestDto.getPassword()));

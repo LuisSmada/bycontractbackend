@@ -8,6 +8,34 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: bycontract_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Valeurs factices : les tests n'appellent aucun service externe
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/bycontract_test
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: root
+      HIBERNATE_DDL_AUTO: create-drop
+      JWT_SECRET: dGVzdC1zZWNyZXQta2V5LXRlc3Qtc2VjcmV0LWtleS10ZXN0LXNlY3JldC1rZXk=
+      AWS_BUCKET_NAME: test
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SPRING_MAIL_PAWSWORD: test
+      STRIPE_API_SECRETKEY: sk_test_dummy
+      STRIPE_WEBHOOK_SECRET: whsec_dummy
+
     steps:
       - name: Git checkout ${{github.ref_name}}
         uses: actions/checkout@v6
@@ -16,12 +44,11 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: "temurin"
-          java-version: "21"
+          java-version: "17"
           cache: "maven"
 
-      # Optionnel mais sécurisant : on s'assure que le wrapper a les droits d'exécution
       - name: Make Maven wrapper executable
         run: chmod +x ./mvnw
 
-      #- name: Build and run tests
-      #  run: ./mvnw clean verify
+      - name: Build and run tests
+        run: ./mvnw -B clean verify

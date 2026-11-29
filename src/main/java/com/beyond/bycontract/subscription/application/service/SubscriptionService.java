@@ -1,9 +1,11 @@
 package com.beyond.bycontract.subscription.application.service;
 
+import com.beyond.bycontract.shared.exception.ExternalServiceException;
 import com.beyond.bycontract.subscription.application.dto.FacturationInformationsResponse;
 import com.beyond.bycontract.subscription.application.dto.InvoiceResponse;
 import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResponse;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
+import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
@@ -17,6 +19,7 @@ import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.billingportal.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,7 +49,7 @@ public class SubscriptionService {
         User user = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
         String stripeIdCustomer = user.getStripeIdCustomer();
         if (stripeIdCustomer == null) {
-            throw new RuntimeException("Cet utilisateur n'a pas encore de profil de facturation Stripe");
+            throw new IllegalStateException("Cet utilisateur n'a pas encore de profil de facturation Stripe");
         }
 
         try {
@@ -62,12 +65,16 @@ public class SubscriptionService {
             return portalSession.getUrl();
         }catch (StripeException e) {
             log.error("Erreur de la creation du portail client Stripe pour {}", stripeIdCustomer, e);
-            throw new RuntimeException("Impossible d ouvrir le portail de facturation Stripe");
+            throw new ExternalServiceException("Impossible d ouvrir le portail de facturation Stripe", e);
         }
     }
 
     public SubscriptionStatusResponse getSubscriptionData(UUID idUser) {
         User user = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+        return toStatusResponse(user);
+    }
+
+    private SubscriptionStatusResponse toStatusResponse(User user) {
         String status = user.getStripeSubscriptionStatus() != null ? user.getStripeSubscriptionStatus() : "inactive";
 
         if(user.isTrialExpired()) {
@@ -77,7 +84,81 @@ public class SubscriptionService {
         Long periodEnd = user.getCurrentPeriodEnd();
         LocalDateTime currentPeriodEnd = periodEnd != null ? LocalDateTime.ofInstant(Instant.ofEpochSecond(periodEnd), ZoneOffset.UTC): null;
 
-        return new SubscriptionStatusResponse(status, user.getTrialEndDate(), user.getCardBrand(), user.getCardLast4(), user.getPlanName(), user.getPlanPrice(), currentPeriodEnd);
+        return new SubscriptionStatusResponse(status, user.getTrialEndDate(), user.getCardBrand(), user.getCardLast4(), user.getPlanName(), user.getPlanPrice(), currentPeriodEnd, !user.canWrite());
+    }
+
+    /**
+     * Prépare l'ajout d'une carte : crée le client Stripe s'il n'existe pas encore (essai sans carte),
+     * puis un SetupIntent limité aux cartes et réutilisable hors session.
+     * Retourne le client_secret que le front confirme avec Stripe.js.
+     */
+    @Transactional
+    public String createSetupIntent(UUID idUser) {
+        // Le verrou sérialise deux appels simultanés : un seul client Stripe est créé
+        User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+
+        String stripeIdCustomer = user.getStripeIdCustomer();
+        if (stripeIdCustomer == null || stripeIdCustomer.isBlank()) {
+            stripeIdCustomer = paymentGateway.createCustomer(user.getId(), user.getEmail(), user.getFirstName() + " " + user.getLastName());
+            user.updateIdCustomer(stripeIdCustomer);
+            userRepository.updateUser(user);
+        }
+
+        return paymentGateway.createSetupIntent(user.getId(), stripeIdCustomer);
+    }
+
+    /**
+     * Définit la carte (déjà confirmée via le SetupIntent) comme carte par défaut du client et de l'abonnement.
+     * Si l'abonnement est en impayé, la dernière facture ouverte est réglée avec cette carte.
+     * La carte est enregistrée localement même si ce paiement est refusé (402).
+     */
+    @Transactional(noRollbackFor = PaymentFailedException.class)
+    public SubscriptionStatusResponse updatePaymentMethod(UUID idUser, String paymentMethodId) {
+        User current = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+
+        String stripeIdCustomer = current.getStripeIdCustomer();
+        if (stripeIdCustomer == null || stripeIdCustomer.isBlank()) {
+            throw new IllegalStateException("Aucun profil de facturation : ajoutez d'abord une carte.");
+        }
+
+        PaymentGateway.CardPaymentMethod card = paymentGateway.getCardPaymentMethod(paymentMethodId);
+        if (card.stripeIdCustomer() == null) {
+            throw new IllegalArgumentException("Cette carte n'est pas encore enregistrée : confirmez d'abord l'ajout de carte.");
+        }
+        if (!card.stripeIdCustomer().equals(stripeIdCustomer)) {
+            throw new AccessDeniedException("Cette carte n'appartient pas à votre compte.");
+        }
+
+        String stripeIdSubscription = current.getStripeIdSubscription();
+        paymentGateway.setDefaultPaymentMethod(stripeIdCustomer, stripeIdSubscription, card.id());
+
+        // Appels Stripe terminés avant de verrouiller la ligne en base
+        PaymentFailedException paymentFailure = null;
+        if ("past_due".equals(current.getStripeSubscriptionStatus())) {
+            try {
+                paymentGateway.payLatestOpenInvoice(stripeIdCustomer, card.id());
+            } catch (PaymentFailedException e) {
+                paymentFailure = e;
+            }
+        }
+
+        PaymentGateway.SubscriptionSnapshot subscription = paymentFailure == null && stripeIdSubscription != null && !stripeIdSubscription.isBlank()
+                ? paymentGateway.getSubscription(stripeIdSubscription)
+                : null;
+
+        User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+        user.setCardData(card.brand(), card.last4());
+        if (subscription != null) {
+            // Même règle que le webhook customer.subscription.updated
+            boolean cancelAtPeriodEnd = "active".equals(subscription.status()) && subscription.cancelAtPeriodEnd();
+            user.updateSubscriptionStatus(cancelAtPeriodEnd ? "cancel_at_period_end" : subscription.status());
+        }
+        userRepository.updateUser(user);
+
+        if (paymentFailure != null) {
+            throw paymentFailure;
+        }
+        return toStatusResponse(user);
     }
 
     public List<InvoiceResponse> getUserInvoices(UUID idUser) {
@@ -104,7 +185,7 @@ public class SubscriptionService {
 
         } catch (StripeException e) {
             log.error("Erreur lors de la récupération des factures Stripe pour l'utilisateur {}", idUser, e);
-            throw new RuntimeException("Impossible de récupérer l'historique de facturation.", e);
+            throw new ExternalServiceException("Impossible de récupérer l'historique de facturation.", e);
         }
     }
 
@@ -174,7 +255,7 @@ public class SubscriptionService {
 
         } catch (StripeException e) {
             log.error("Erreur Stripe lors de la mise à jour de l'abonnement pour l'utilisateur {}", userId, e);
-            throw new RuntimeException("Impossible de modifier l'abonnement auprès de Stripe.", e);
+            throw new ExternalServiceException("Impossible de modifier l'abonnement auprès de Stripe.", e);
         }
     }
 
@@ -201,7 +282,7 @@ public class SubscriptionService {
             );
         } catch (StripeException e) {
             log.error("Erreur lors de la récupération des infos de facturation pour {}", userId, e);
-            throw new RuntimeException("Impossible de récupérer les informations de facturation.", e);
+            throw new ExternalServiceException("Impossible de récupérer les informations de facturation.", e);
         }
     }
 
@@ -250,7 +331,7 @@ public class SubscriptionService {
 
         } catch (StripeException e) {
             log.error("Erreur lors de la mise à jour des infos de facturation pour {}", userId, e);
-            throw new RuntimeException("Impossible de mettre à jour les informations de facturation.", e);
+            throw new ExternalServiceException("Impossible de mettre à jour les informations de facturation.", e);
         }
     }
 }

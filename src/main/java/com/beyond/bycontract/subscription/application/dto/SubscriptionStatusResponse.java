@@ -9,6 +9,8 @@ public record SubscriptionStatusResponse(
         String cardLast4,
         String planName,
         Double planPrice,
-        LocalDateTime currentPeriodEnd
+        LocalDateTime currentPeriodEnd,
+        // true : compte en lecture seule (le serveur refuse toute création ou modification)
+        boolean readOnly
 ) {
 }

@@ -3,76 +3,124 @@ package com.beyond.bycontract.contract.infrastructure.scheduler;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.infrastructure.entity.ContractEntity;
 import com.beyond.bycontract.contract.infrastructure.repository.JpaContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineReminderService;
+import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
+/**
+ * Tâche quotidienne (07:00 Europe/Paris), dans cet ordre : entrée en vigueur, expiration, reconduction tacite, rappels.
+ * Chaque contrat est traité dans sa propre transaction : un contrat en erreur n'empêche pas les autres.
+ * ShedLock garantit qu'une seule instance l'exécute.
+ */
 @Component
+@Slf4j
 public class ContractStatusScheduler {
 
     private final JpaContractRepository jpaContractRepository;
+    private final DeadlineSyncService deadlineSyncService;
+    private final DeadlineReminderService deadlineReminderService;
+    private final Clock clock;
+    private final TransactionTemplate transaction;
 
-    public ContractStatusScheduler(JpaContractRepository jpaContractRepository) {
+    public ContractStatusScheduler(
+            JpaContractRepository jpaContractRepository,
+            DeadlineSyncService deadlineSyncService,
+            DeadlineReminderService deadlineReminderService,
+            Clock clock,
+            PlatformTransactionManager transactionManager
+    ) {
         this.jpaContractRepository = jpaContractRepository;
+        this.deadlineSyncService = deadlineSyncService;
+        this.deadlineReminderService = deadlineReminderService;
+        this.clock = clock;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    // S'exécute tous les jours à 1h00 du matin
-    @Scheduled(cron = "0 0 1 * * *")
-    @Transactional // 🚨 Obligatoire pour garantir la cohérence des 3 étapes
-    public void updateContractStatuses() {
-        System.out.println("⏳ Le Scheduler s'est bien lancé !");
-        LocalDate today = LocalDate.now();
-        LocalDate oneMonthFromNow = today.plusMonths(1);
+    @Scheduled(cron = "0 0 7 * * *", zone = "Europe/Paris")
+    @SchedulerLock(name = "contractDailyJob", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
+    public void runDaily() {
+        runFor(LocalDate.now(clock));
+    }
 
-        // =================================================================
-        // ÉTAPE 1 : ENTRÉE EN VIGUEUR (SIGNED -> ACTIVE)
-        // On active les contrats signés dont la date d'effet est atteinte
-        // =================================================================
-        List<ContractEntity> contractsToActivate = jpaContractRepository
-                .findByContractStatusAndEffectiveDateLessThanEqual(ContractStatus.SIGNED, today);
+    public void runFor(LocalDate today) {
+        log.info("Tâche quotidienne des contrats pour le {}", today);
+        activateSignedContracts(today);
+        expireContracts(today);
+        renewContracts(today);
+        deadlineReminderService.sendReminders(today);
+    }
 
-        if (!contractsToActivate.isEmpty()) {
-            for (ContractEntity contract : contractsToActivate) {
-                contract.setContractStatus(ContractStatus.ACTIVE);
+    // SIGNED -> ACTIVE quand la date d'effet est atteinte
+    void activateSignedContracts(LocalDate today) {
+        Integer activated = transaction.execute(status -> {
+            List<ContractEntity> contracts = jpaContractRepository
+                    .findByContractStatusAndEffectiveDateLessThanEqual(ContractStatus.SIGNED, today);
+            contracts.forEach(contract -> contract.setContractStatus(ContractStatus.ACTIVE));
+            jpaContractRepository.saveAll(contracts);
+            return contracts.size();
+        });
+        log.info("{} contrat(s) passé(s) en statut ACTIVE", activated);
+    }
+
+    // ACTIVE -> EXPIRED : date de fin dépassée et pas de reconduction automatique. Les échéances système sont alors closes.
+    void expireContracts(LocalDate today) {
+        List<UUID> ids = transaction.execute(status -> jpaContractRepository.findExpiredWithoutAutoRenew(ContractStatus.ACTIVE, today)
+                .stream().map(ContractEntity::getId).toList());
+
+        int expired = 0;
+        for (UUID id : ids) {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    ContractEntity contract = jpaContractRepository.findById(id).orElseThrow();
+                    contract.setContractStatus(ContractStatus.EXPIRED);
+                    jpaContractRepository.save(contract);
+                    deadlineSyncService.syncForContract(id);
+                });
+                expired++;
+            } catch (RuntimeException e) {
+                log.error("Expiration impossible pour le contrat {}", id, e);
             }
-            jpaContractRepository.saveAll(contractsToActivate);
-            System.out.println(contractsToActivate.size() + " contrats sont passés en statut ACTIVE.");
         }
+        log.info("{} contrat(s) passé(s) en statut EXPIRED", expired);
+    }
 
-        // =================================================================
-        // ÉTAPE 2 : MISE À RISQUE (ACTIVE -> RISKED)
-        // On alerte sur les contrats actifs qui expirent dans <= 1 mois
-        // =================================================================
-        List<ContractEntity> contractsToRisk = jpaContractRepository
-                .findByContractStatusAndExpirationDateLessThanEqual(ContractStatus.ACTIVE, oneMonthFromNow);
+    /**
+     * Reconduction tacite : la date de fin avance de renewalPeriodMonths tant qu'elle reste passée. C'est une opération du serveur,
+     * le verrouillage des contrats signés ne s'applique pas. Sans durée de reconduction, rien n'est fait.
+     */
+    void renewContracts(LocalDate today) {
+        List<UUID> ids = transaction.execute(status -> jpaContractRepository.findIdsToRenew(ContractStatus.ACTIVE, today));
 
-        if (!contractsToRisk.isEmpty()) {
-            for (ContractEntity contract : contractsToRisk) {
-                contract.setContractStatus(ContractStatus.RISKED);
+        int renewed = 0;
+        for (UUID id : ids) {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    ContractEntity contract = jpaContractRepository.findById(id).orElseThrow();
+                    LocalDate expiration = contract.getExpirationDate();
+                    while (expiration.isBefore(today)) {
+                        expiration = expiration.plusMonths(contract.getRenewalPeriodMonths());
+                    }
+                    contract.setExpirationDate(expiration);
+                    jpaContractRepository.save(contract);
+
+                    deadlineSyncService.completeRenewalDeadlines(id);
+                    deadlineSyncService.syncForContract(id);
+                });
+                renewed++;
+            } catch (RuntimeException e) {
+                log.error("Reconduction impossible pour le contrat {}", id, e);
             }
-            jpaContractRepository.saveAll(contractsToRisk);
-            System.out.println(contractsToRisk.size() + " contrats sont passés en statut RISKED.");
         }
-
-        // =================================================================
-        // ÉTAPE 3 : EXPIRATION (ACTIVE/RISKED/SIGNED -> EXPIRED)
-        // On expire tous les contrats dont la date de fin est dépassée
-        // =================================================================
-        List<ContractEntity> expiredContracts = jpaContractRepository
-                .findByContractStatusInAndExpirationDateLessThanEqual(
-                        List.of(ContractStatus.RISKED, ContractStatus.ACTIVE, ContractStatus.SIGNED),
-                        today
-                );
-
-        if (!expiredContracts.isEmpty()) {
-            for (ContractEntity contract : expiredContracts) {
-                contract.setContractStatus(ContractStatus.EXPIRED);
-            }
-            jpaContractRepository.saveAll(expiredContracts);
-            System.out.println(expiredContracts.size() + " contrats sont passés en statut EXPIRED.");
-        }
+        log.info("{} contrat(s) reconduit(s)", renewed);
     }
 }
