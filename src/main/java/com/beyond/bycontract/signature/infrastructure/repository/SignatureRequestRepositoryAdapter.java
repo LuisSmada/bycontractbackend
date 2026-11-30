@@ -37,18 +37,19 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 		entity.setExpiresAt(request.getExpiresAt());
 		entity.setCompletedAt(request.getCompletedAt());
 		entity.setIdLetter(request.getIdLetter());
+		entity.setIdAmendment(request.getIdAmendment());
 
 		return toDomain(jpaRepository.save(entity));
 	}
 
 	@Override
 	public Optional<SignatureRequest> findPendingByContractId(UUID idContract) {
-		return jpaRepository.findFirstByIdContractAndStatusAndIdLetterIsNull(idContract, SignatureRequestStatus.PENDING).map(this::toDomain);
+		return jpaRepository.findFirstByIdContractAndStatusAndIdLetterIsNullAndIdAmendmentIsNull(idContract, SignatureRequestStatus.PENDING).map(this::toDomain);
 	}
 
 	@Override
 	public Optional<SignatureRequest> findLatestByContractId(UUID idContract) {
-		return jpaRepository.findFirstByIdContractAndIdLetterIsNullOrderByCreatedAtDesc(idContract).map(this::toDomain);
+		return jpaRepository.findFirstByIdContractAndIdLetterIsNullAndIdAmendmentIsNullOrderByCreatedAtDesc(idContract).map(this::toDomain);
 	}
 
 	@Override
@@ -58,7 +59,7 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 
 	@Override
 	public boolean existsPendingByContractId(UUID idContract) {
-		return jpaRepository.existsByIdContractAndStatusAndIdLetterIsNull(idContract, SignatureRequestStatus.PENDING);
+		return jpaRepository.existsByIdContractAndStatusAndIdLetterIsNullAndIdAmendmentIsNull(idContract, SignatureRequestStatus.PENDING);
 	}
 
 	@Override
@@ -82,6 +83,26 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 	}
 
 	@Override
+	public Optional<SignatureRequest> findPendingByAmendmentId(UUID idAmendment) {
+		return jpaRepository.findFirstByIdAmendmentAndStatus(idAmendment, SignatureRequestStatus.PENDING).map(this::toDomain);
+	}
+
+	@Override
+	public Optional<SignatureRequest> findLatestByAmendmentId(UUID idAmendment) {
+		return jpaRepository.findFirstByIdAmendmentOrderByCreatedAtDesc(idAmendment).map(this::toDomain);
+	}
+
+	@Override
+	public boolean existsPendingByAmendmentId(UUID idAmendment) {
+		return jpaRepository.existsByIdAmendmentAndStatus(idAmendment, SignatureRequestStatus.PENDING);
+	}
+
+	@Override
+	public void deleteByAmendmentId(UUID idAmendment) {
+		jpaRepository.deleteByIdAmendment(idAmendment);
+	}
+
+	@Override
 	public void deleteByContractId(UUID idContract) {
 		jpaRepository.deleteByIdContract(idContract);
 	}
@@ -101,7 +122,8 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 				entity.getExpiresAt(),
 				entity.getCreatedAt(),
 				entity.getCompletedAt(),
-				entity.getIdLetter()
+				entity.getIdLetter(),
+				entity.getIdAmendment()
 		);
 	}
 }

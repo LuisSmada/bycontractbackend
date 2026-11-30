@@ -1,151 +1,268 @@
 package com.beyond.bycontract.template.application.service;
 
-import com.beyond.bycontract.shared.utils.AuthorizationUtils;
+import com.beyond.bycontract.contract.domain.model.ContractType;
+import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.template.application.dto.CreateTemplateCommand;
 import com.beyond.bycontract.template.application.dto.FindTemplateResponse;
 import com.beyond.bycontract.template.application.dto.TemplateResponse;
+import com.beyond.bycontract.template.application.dto.TemplateVariablesResponse;
 import com.beyond.bycontract.template.application.dto.UpdateTemplateCommand;
 import com.beyond.bycontract.template.domain.exception.TemplateNotFoundException;
 import com.beyond.bycontract.template.domain.model.Template;
+import com.beyond.bycontract.template.domain.model.TemplateScope;
+import com.beyond.bycontract.template.domain.model.TemplateVariable;
+import com.beyond.bycontract.template.domain.model.VariableType;
 import com.beyond.bycontract.template.domain.repository.TemplateRepository;
+import com.beyond.bycontract.template.domain.service.TemplateVariableAnalyzer;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
+import com.beyond.bycontract.user.domain.model.UserRole;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Modèles de contrat. Un modèle créé par un SUPER_ADMIN est partagé : tous les utilisateurs le voient et peuvent l'utiliser
+ * dès qu'il est publié (ACTIVE), mais seuls les SUPER_ADMIN peuvent le modifier. Les autres modèles restent privés à leur auteur.
+ */
 @Service
 @RequiredArgsConstructor
 public class TemplateService {
 
+	// Modification partielle d'une variable : null = inchangé ; une chaîne vide efface defaultValue ou description
+	public record VariablePatch(String label, VariableType type, Boolean required, String defaultValue, String description, List<String> options) {}
+
 	private final TemplateRepository repository;
 	private final UserRepository userRepository;
 
-	private String getFullName(User user) {
-		return user.getFirstName() + " " + user.getLastName();
-	}
-
+	@Transactional
 	public TemplateResponse createTemplate(CreateTemplateCommand command) {
+		User author = loadUser(command.idAuthor());
 
 		Template template = Template.create(
 				command.name(),
 				command.status(),
 				command.body(),
-				command.idAuthor()
+				command.idAuthor(),
+				command.contractType(),
+				command.variables(),
+				author.getRole() == UserRole.SUPER_ADMIN
 		);
-
-		Template savedTemplate = repository.createTemplate(template);
-		User userFound = userRepository.getUserById(savedTemplate.getIdAuthor()).orElseThrow(() -> new UsernameNotFoundException("User with id: " + savedTemplate.getIdAuthor() + " not found"));
-
-		return new TemplateResponse(savedTemplate.getId(), savedTemplate.getName(),
-				new TemplateResponse.AuthorDto(userFound.getId(), userFound.getFirstName(), userFound.getLastName()), template.getStatus(), template.getCreatedAt(), template.getModifiedAt());
+		Template saved = repository.createTemplate(template);
+		return toResponse(saved, author, isSuperAdmin(author));
 	}
 
-	public List<TemplateResponse> getAllTemplates(UUID idRequester) {
-		List<Template> allTemplates = repository.getTemplatesByIdAuthor(idRequester);
+	@Transactional(readOnly = true)
+	public List<TemplateResponse> getAllTemplates(UUID idRequester, TemplateScope scope, ContractType contractType) {
+		User requester = loadUser(idRequester);
+		boolean superAdmin = isSuperAdmin(requester);
+		TemplateScope effectiveScope = scope == null ? TemplateScope.ALL : scope;
 
-		Set<UUID> idAuthors = allTemplates.stream().map(Template::getIdAuthor).collect(Collectors.toSet());
-		List<User> authors = userRepository.getUsersByIds(idAuthors);
+		List<Template> templates = repository.getVisibleTemplates(idRequester).stream()
+				.filter(template -> switch (effectiveScope) {
+					case ALL -> true;
+					case MINE -> template.getIdAuthor().equals(idRequester);
+					case SHARED -> template.isShared();
+				})
+				// Un modèle sans type convient à tous les contrats
+				.filter(template -> contractType == null || template.getContractType() == null || template.getContractType() == contractType)
+				.toList();
 
-		Map<UUID, User> authorsById = authors.stream().collect(Collectors.toMap(
-				User::getId,
-				Function.identity()
-		));
+		Set<UUID> idAuthors = templates.stream().map(Template::getIdAuthor).collect(Collectors.toSet());
+		Map<UUID, User> authors = userRepository.getUsersByIds(idAuthors).stream().collect(Collectors.toMap(User::getId, Function.identity()));
 
-		return allTemplates.stream().map(template -> {
-
-					User author = Optional.ofNullable(authorsById.get(template.getIdAuthor()))
-							.orElseThrow(() -> new UsernameNotFoundException(
-									"User with id: " + template.getIdAuthor() + " not found"
-							));
-
-					return new TemplateResponse(
-							template.getId(),
-							template.getName(),
-							new TemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
-							template.getStatus(),
-							template.getCreatedAt(),
-							template.getModifiedAt()
-					);
-
-				}
-		).toList();
+		return templates.stream()
+				.map(template -> toResponse(template, authors.get(template.getIdAuthor()), superAdmin, idRequester))
+				.toList();
 	}
 
+	@Transactional(readOnly = true)
 	public FindTemplateResponse findTemplateById(UUID id, UUID idRequester) {
-		Template template = repository
-				.findTemplateById(id)
-				.orElseThrow(() -> new TemplateNotFoundException(id));
-		AuthorizationUtils.verifyOwnership(template.getIdAuthor(), idRequester);
-
-		User author = userRepository
-				.getUserById(template.getIdAuthor())
-				.orElseThrow(() -> new UserNotFoundException(
-						template.getIdAuthor()
-				));
-
-		return new FindTemplateResponse(
-				template.getId(),
-				template.getName(),
-				new FindTemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
-				template.getStatus(),
-				template.getBody(),
-				template.getVariablesDefinition(),
-				template.getCreatedAt(),
-				template.getModifiedAt()
-		);
+		Template template = load(id);
+		if (!template.isUsableBy(idRequester)) {
+			throw new AccessDeniedException("Vous n'êtes pas autorisé à consulter ce modèle.");
+		}
+		return toFindResponse(template, idRequester);
 	}
-
-	private FindTemplateResponse buildFindTemplateResponse(Template template) {
-		User author = userRepository.getUserById(template.getIdAuthor())
-				.orElseThrow(() -> new UserNotFoundException(template.getIdAuthor()));
-
-		return new FindTemplateResponse(
-				template.getId(),
-				template.getName(),
-				new FindTemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
-				template.getStatus(),
-				template.getBody(),
-				template.getVariablesDefinition(),
-				template.getCreatedAt(),
-				template.getModifiedAt()
-		);
-	}
-
 
 	@Transactional
 	public FindTemplateResponse updateTemplateById(UpdateTemplateCommand command) {
-		Template template = repository.findTemplateById(command.idTemplate())
-				.orElseThrow(() -> new TemplateNotFoundException(command.idTemplate()));
+		Template template = loadManageable(command.idTemplate(), command.idRequester());
 
-		AuthorizationUtils.verifyOwnership(template.getIdAuthor(), command.idRequester());
+		template.update(command.name(), command.status(), command.body(), command.variablesDefinition(),
+				command.contractType(), command.clearContractType(), command.variables());
 
-		template.update(
-				command.name(),
-				command.status(),
-				command.body(),
-				command.variablesDefinition()
-		);
-
-		Template updatedTemplate = repository.updateTemplate(template);
-
-
-		return buildFindTemplateResponse(updatedTemplate);
+		return toFindResponse(repository.updateTemplate(template), command.idRequester());
 	}
 
 	@Transactional
 	public void deleteTemplateById(UUID idTemplate, UUID idRequester) {
-		Template template = repository.findTemplateById(idTemplate)
-				.orElseThrow(() -> new TemplateNotFoundException(idTemplate));
+		loadManageable(idTemplate, idRequester);
 
-		AuthorizationUtils.verifyOwnership(template.getIdAuthor(), idRequester);
-
+		long used = repository.countContractsUsing(idTemplate);
+		if (used > 0) {
+			throw new ConflictException("Ce modèle est utilisé par " + used + " contrat(s) : archivez-le (statut ARCHIVED) plutôt que de le supprimer.");
+		}
 		repository.deleteTemplateById(idTemplate);
+	}
+
+	// ---------- Variables ----------
+
+	@Transactional(readOnly = true)
+	public TemplateVariablesResponse getVariables(UUID idTemplate, UUID idRequester) {
+		Template template = load(idTemplate);
+		if (!template.isUsableBy(idRequester)) {
+			throw new AccessDeniedException("Vous n'êtes pas autorisé à consulter ce modèle.");
+		}
+		return variablesResponse(template);
+	}
+
+	/** Remplace toute la liste. Une liste vide supprime toutes les variables. */
+	@Transactional
+	public TemplateVariablesResponse replaceVariables(UUID idTemplate, UUID idRequester, List<TemplateVariable> variables) {
+		Template template = loadManageable(idTemplate, idRequester);
+		template.replaceVariables(variables);
+		return variablesResponse(repository.updateTemplate(template));
+	}
+
+	@Transactional
+	public TemplateVariablesResponse addVariable(UUID idTemplate, UUID idRequester, TemplateVariable variable) {
+		Template template = loadManageable(idTemplate, idRequester);
+		List<TemplateVariable> variables = new ArrayList<>(template.getVariables());
+		variables.add(variable);
+		template.replaceVariables(variables);
+		return variablesResponse(repository.updateTemplate(template));
+	}
+
+	/** La clé ne change pas : le texte du modèle y fait référence. Pour la renommer, supprimez puis recréez la variable. */
+	@Transactional
+	public TemplateVariablesResponse updateVariable(UUID idTemplate, UUID idRequester, String key, VariablePatch patch) {
+		Template template = loadManageable(idTemplate, idRequester);
+		List<TemplateVariable> variables = new ArrayList<>(template.getVariables());
+
+		int index = indexOf(variables, key);
+		TemplateVariable current = variables.get(index);
+		VariableType type = patch.type() != null ? patch.type() : current.type();
+
+		List<String> options = patch.options() != null ? patch.options() : current.options();
+		// Quitter le type SELECT supprime ses options
+		if (patch.options() == null && type != VariableType.SELECT) {
+			options = List.of();
+		}
+
+		variables.set(index, new TemplateVariable(
+				current.key(),
+				patch.label() != null ? patch.label() : current.label(),
+				type,
+				patch.required() != null ? patch.required() : current.required(),
+				patch.defaultValue() != null ? patch.defaultValue() : current.defaultValue(),
+				patch.description() != null ? patch.description() : current.description(),
+				options
+		));
+		template.replaceVariables(variables);
+		return variablesResponse(repository.updateTemplate(template));
+	}
+
+	@Transactional
+	public TemplateVariablesResponse deleteVariable(UUID idTemplate, UUID idRequester, String key) {
+		Template template = loadManageable(idTemplate, idRequester);
+		List<TemplateVariable> variables = new ArrayList<>(template.getVariables());
+		variables.remove(indexOf(variables, key));
+		template.replaceVariables(variables);
+		return variablesResponse(repository.updateTemplate(template));
+	}
+
+	private int indexOf(List<TemplateVariable> variables, String key) {
+		for (int i = 0; i < variables.size(); i++) {
+			if (variables.get(i).key().equalsIgnoreCase(key)) {
+				return i;
+			}
+		}
+		throw new com.beyond.bycontract.shared.exception.ResourceNotFoundException("Variable introuvable : " + key);
+	}
+
+	// ---------- Utilitaires ----------
+
+	private Template load(UUID id) {
+		return repository.findTemplateById(id).orElseThrow(() -> new TemplateNotFoundException(id));
+	}
+
+	// Modifier ou supprimer : l'auteur, ou un SUPER_ADMIN pour un modèle partagé
+	private Template loadManageable(UUID id, UUID idRequester) {
+		Template template = load(id);
+		User requester = loadUser(idRequester);
+		if (!template.isManageableBy(idRequester, isSuperAdmin(requester))) {
+			throw new AccessDeniedException(template.isShared()
+					? "Les modèles fournis par BYCONTRACT ne peuvent pas être modifiés."
+					: "Vous n'êtes pas autorisé à effectuer cette opération.");
+		}
+		return template;
+	}
+
+	private User loadUser(UUID id) {
+		return userRepository.getUserById(id).orElseThrow(() -> new UserNotFoundException(id));
+	}
+
+	private static boolean isSuperAdmin(User user) {
+		return user.getRole() == UserRole.SUPER_ADMIN;
+	}
+
+	private TemplateVariablesResponse variablesResponse(Template template) {
+		return new TemplateVariablesResponse(
+				template.getVariables(),
+				TemplateVariableAnalyzer.undefined(template.getBody(), template.getVariables()),
+				TemplateVariableAnalyzer.unused(template.getBody(), template.getVariables())
+		);
+	}
+
+	private TemplateResponse toResponse(Template template, User author, boolean requesterIsSuperAdmin) {
+		return toResponse(template, author, requesterIsSuperAdmin, author.getId());
+	}
+
+	private TemplateResponse toResponse(Template template, User author, boolean requesterIsSuperAdmin, UUID idRequester) {
+		return new TemplateResponse(
+				template.getId(),
+				template.getName(),
+				new TemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
+				template.getStatus(),
+				template.getContractType(),
+				template.isShared(),
+				template.isManageableBy(idRequester, requesterIsSuperAdmin),
+				template.getVariables().size(),
+				template.getCreatedAt(),
+				template.getModifiedAt()
+		);
+	}
+
+	private FindTemplateResponse toFindResponse(Template template, UUID idRequester) {
+		User author = loadUser(template.getIdAuthor());
+		User requester = loadUser(idRequester);
+
+		return new FindTemplateResponse(
+				template.getId(),
+				template.getName(),
+				new FindTemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
+				template.getStatus(),
+				template.getContractType(),
+				template.isShared(),
+				template.isManageableBy(idRequester, isSuperAdmin(requester)),
+				template.getBody(),
+				template.getVariablesDefinition(),
+				template.getVariables(),
+				TemplateVariableAnalyzer.undefined(template.getBody(), template.getVariables()),
+				TemplateVariableAnalyzer.unused(template.getBody(), template.getVariables()),
+				template.getCreatedAt(),
+				template.getModifiedAt()
+		);
 	}
 }

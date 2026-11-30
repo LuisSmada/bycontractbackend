@@ -55,7 +55,7 @@ public class UserController {
 	)
 	@Parameter(name = "saveUserDto", description = "User information to be added", required = true)
 	@PostMapping
-	@PreAuthorize("hasAuthority('ADMIN')")
+	@PreAuthorize("hasAuthority('SUPER_ADMIN')")
 	public UserResponse createUser(@RequestBody CreateUserRequest request) {
 		return userService.createUser(request.toCommand());
 	}
@@ -75,7 +75,7 @@ public class UserController {
 	)
 	@Parameter(name = "id", description = "ID of the user to find", required = true, example = "1")
 	@GetMapping("{id}")
-	@PreAuthorize("hasAuthority('ADMIN') or #id == principal.id")
+	@PreAuthorize("hasAuthority('SUPER_ADMIN') or #id == principal.id")
 	public UserResponse getUserById(@PathVariable UUID id) {
 		return userService.getUserById(id);
 	}
@@ -91,7 +91,7 @@ public class UserController {
 	)
 	@Parameter(name = "id", description = "ID of the user to be deleted", required = true, example = "1")
 	@DeleteMapping("{id}")
-	@PreAuthorize("hasAuthority('ADMIN') or #id == principal.id")
+	@PreAuthorize("hasAuthority('SUPER_ADMIN') or #id == principal.id")
 	public void deleteUserbyId(@PathVariable UUID id) {
 		userService.deleteUserById(id);
 	}

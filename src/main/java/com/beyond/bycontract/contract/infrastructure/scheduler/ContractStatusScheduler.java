@@ -1,5 +1,6 @@
 package com.beyond.bycontract.contract.infrastructure.scheduler;
 
+import com.beyond.bycontract.amendment.application.service.AmendmentApplier;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.infrastructure.entity.ContractEntity;
 import com.beyond.bycontract.contract.infrastructure.repository.JpaContractRepository;
@@ -18,7 +19,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Tâche quotidienne (07:00 Europe/Paris), dans cet ordre : entrée en vigueur, expiration, reconduction tacite, rappels.
+ * Tâche quotidienne (07:00 Europe/Paris), dans cet ordre : entrée en vigueur, avenants, expiration, reconduction tacite, rappels.
  * Chaque contrat est traité dans sa propre transaction : un contrat en erreur n'empêche pas les autres.
  * ShedLock garantit qu'une seule instance l'exécute.
  */
@@ -29,6 +30,7 @@ public class ContractStatusScheduler {
     private final JpaContractRepository jpaContractRepository;
     private final DeadlineSyncService deadlineSyncService;
     private final DeadlineReminderService deadlineReminderService;
+    private final AmendmentApplier amendmentApplier;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
@@ -36,12 +38,14 @@ public class ContractStatusScheduler {
             JpaContractRepository jpaContractRepository,
             DeadlineSyncService deadlineSyncService,
             DeadlineReminderService deadlineReminderService,
+            AmendmentApplier amendmentApplier,
             Clock clock,
             PlatformTransactionManager transactionManager
     ) {
         this.jpaContractRepository = jpaContractRepository;
         this.deadlineSyncService = deadlineSyncService;
         this.deadlineReminderService = deadlineReminderService;
+        this.amendmentApplier = amendmentApplier;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -55,6 +59,8 @@ public class ContractStatusScheduler {
     public void runFor(LocalDate today) {
         log.info("Tâche quotidienne des contrats pour le {}", today);
         activateSignedContracts(today);
+        // Avant l'expiration : un avenant signé qui prolonge le contrat doit s'appliquer avant que la date de fin ne soit constatée dépassée
+        amendmentApplier.applyDue(today);
         expireContracts(today);
         renewContracts(today);
         deadlineReminderService.sendReminders(today);

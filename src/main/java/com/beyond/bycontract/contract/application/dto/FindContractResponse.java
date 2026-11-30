@@ -29,7 +29,11 @@ public record FindContractResponse(
 		boolean archived,
 		Integer noticePeriodDays,
 		LocalDate signedAt,
-		Integer renewalPeriodMonths
+		Integer renewalPeriodMonths,
+		// Nombre d'avenants appliqués
+		int amendmentCount,
+		// Avenant en cours (en rédaction, en signature ou signé pas encore en vigueur), null s'il n'y en a pas
+		UUID openAmendmentId
 ) {
 	public record AuthorDto(
 			UUID id,

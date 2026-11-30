@@ -2,6 +2,7 @@ package com.beyond.bycontract.template.infrastructure.repository;
 
 import com.beyond.bycontract.template.domain.exception.TemplateNotFoundException;
 import com.beyond.bycontract.template.domain.model.Template;
+import com.beyond.bycontract.template.domain.model.TemplateStatus;
 import com.beyond.bycontract.template.domain.repository.TemplateRepository;
 import com.beyond.bycontract.template.infrastructure.entity.TemplateEntity;
 import com.beyond.bycontract.template.infrastructure.mapper.TemplatePersistenceMapper;
@@ -26,8 +27,13 @@ public class TemplateRepositoryAdapter implements TemplateRepository {
 	}
 
 	@Override
-	public List<Template> getTemplatesByIdAuthor(UUID idAuthor) {
-		return repository.findAllByUserId(idAuthor).stream().map(mapper::entityToDomain).toList();
+	public List<Template> getVisibleTemplates(UUID idUser) {
+		return repository.findVisible(idUser, TemplateStatus.ACTIVE).stream().map(mapper::entityToDomain).toList();
+	}
+
+	@Override
+	public long countContractsUsing(UUID idTemplate) {
+		return repository.countContractsUsing(idTemplate);
 	}
 
 	@Override

@@ -28,6 +28,7 @@ public class JpaUserDataPurger implements UserDataPurger {
 		delete("DELETE FROM DeadlineEntity d WHERE d.ownerId = :user", "user", idUser);
 		delete("DELETE FROM NotificationEntity n WHERE n.userId = :user", "user", idUser);
 		delete("DELETE FROM LetterEntity l WHERE l.ownerId = :user", "user", idUser);
+		delete("DELETE FROM AmendmentEntity a WHERE a.ownerId = :user", "user", idUser);
 		if (!contractIds.isEmpty()) {
 			signatureExternalIds = em.createQuery("SELECT r.externalId FROM SignatureRequestEntity r WHERE r.idContract IN :ids", String.class)
 					.setParameter("ids", contractIds)

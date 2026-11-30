@@ -30,15 +30,22 @@ public class SignatureRequest {
 	private LocalDateTime completedAt;
 	// Renseigné quand la demande concerne une lettre du contrat et non le contrat lui-même
 	private UUID idLetter;
+	// Renseigné quand la demande concerne un avenant du contrat
+	private UUID idAmendment;
 
 	public static SignatureRequest create(UUID idContract, String externalId, List<Signer> signers, String documentHash, LocalDateTime expiresAt) {
 		return new SignatureRequest(null, idContract, externalId, SignatureRequestStatus.PENDING, List.copyOf(signers),
-				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, null);
+				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, null, null);
 	}
 
 	public static SignatureRequest createForLetter(UUID idContract, UUID idLetter, String externalId, List<Signer> signers, String documentHash, LocalDateTime expiresAt) {
 		return new SignatureRequest(null, idContract, externalId, SignatureRequestStatus.PENDING, List.copyOf(signers),
-				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, idLetter);
+				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, idLetter, null);
+	}
+
+	public static SignatureRequest createForAmendment(UUID idContract, UUID idAmendment, String externalId, List<Signer> signers, String documentHash, LocalDateTime expiresAt) {
+		return new SignatureRequest(null, idContract, externalId, SignatureRequestStatus.PENDING, List.copyOf(signers),
+				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, null, idAmendment);
 	}
 
 	public boolean isPending() {

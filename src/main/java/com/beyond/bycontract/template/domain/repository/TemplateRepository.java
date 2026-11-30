@@ -9,7 +9,10 @@ import java.util.UUID;
 public interface TemplateRepository {
 
 	Template createTemplate(Template template);
-	List<Template> getTemplatesByIdAuthor(UUID idAuthor);
+	// Les modèles de l'utilisateur et les modèles partagés publiés des autres
+	List<Template> getVisibleTemplates(UUID idUser);
+
+	long countContractsUsing(UUID idTemplate);
 	Optional<Template> findTemplateById(UUID id);
 	Template updateTemplate(Template template);
 	void deleteTemplateById(UUID id);

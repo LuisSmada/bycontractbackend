@@ -2,6 +2,8 @@ package com.beyond.bycontract.template.infrastructure.entity;
 
 import com.beyond.bycontract.template.domain.model.TemplateStatus;
 import com.beyond.bycontract.user.infrastructure.entity.UserEntity;
+import com.beyond.bycontract.contract.domain.model.ContractType;
+import com.beyond.bycontract.template.domain.model.TemplateVariable;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -13,6 +15,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -39,6 +42,20 @@ public class TemplateEntity {
 	@JdbcTypeCode(SqlTypes.JSON)
 	@Column(nullable = true)
 	private String variablesDefinition;
+
+	// Liste structurée des variables du modèle
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "variables")
+	private List<TemplateVariable> variables;
+
+	// Converti en texte sans contrainte CHECK : ajouter un type de contrat ne demande aucune migration
+	@Convert(converter = ContractTypeConverter.class)
+	@Column(name = "contract_type", length = 40)
+	private ContractType contractType;
+
+	// Null (anciens modèles) équivaut à false
+	@Column(name = "shared")
+	private Boolean shared;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "template_status", nullable = false)
