@@ -20,6 +20,9 @@ import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.shared.infrastructure.S3StorageService;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
 import com.beyond.bycontract.shared.utils.TransactionUtils;
+import com.beyond.bycontract.amendment.application.service.AmendmentService;
+import com.beyond.bycontract.amendment.domain.model.Amendment;
+import com.beyond.bycontract.amendment.domain.repository.AmendmentRepository;
 import com.beyond.bycontract.letter.application.service.LetterService;
 import com.beyond.bycontract.signature.application.service.SignatureService;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
@@ -57,6 +60,8 @@ public class ContractService {
 	private final S3StorageService s3StorageService;
 	private final SignatureService signatureService;
 	private final LetterService letterService;
+	private final AmendmentService amendmentService;
+	private final AmendmentRepository amendmentRepository;
 	private final DeadlineSyncService deadlineSyncService;
 	private final Clock clock;
 
@@ -89,7 +94,10 @@ public class ContractService {
 		if (command.idTemplate() != null) {
 			Template template = templateRepository.findTemplateById(command.idTemplate())
 					.orElseThrow(() -> new TemplateNotFoundException(command.idTemplate()));
-			AuthorizationUtils.verifyOwnership(template.getIdAuthor(), author.getId());
+			// Ses propres modèles, ou un modèle partagé publié par BYCONTRACT
+			if (!template.isUsableBy(author.getId())) {
+				throw new org.springframework.security.access.AccessDeniedException("Vous n'êtes pas autorisé à utiliser ce modèle.");
+			}
 		}
 
 		Contract contract = Contract.create(
@@ -128,7 +136,9 @@ public class ContractService {
 				savedContract.isArchived(),
 				savedContract.getAutoRenew(),
 				savedContract.getNoticePeriodDays(),
-				savedContract.getRenewalPeriodMonths()
+				savedContract.getRenewalPeriodMonths(),
+				0,
+				null
 		);
 
 	}
@@ -195,6 +205,10 @@ public class ContractService {
 						.collect(Collectors.toMap(ParticularStakeholder::getId, Function.identity()
 		));
 
+		Set<UUID> contractIds = contracts.stream().map(Contract::getId).collect(Collectors.toSet());
+		Map<UUID, Long> amendmentCounts = amendmentRepository.countAppliedByContractIds(contractIds);
+		Map<UUID, UUID> openAmendments = amendmentRepository.findOpenIdsByContractIds(contractIds);
+
 		return contracts.stream().map(contract -> {
 			User author = Optional.ofNullable(authorsById.get(contract.getIdAuthor())).orElseThrow(() -> new UserNotFoundException("No user found with id: " + contract.getIdAuthor()));
 
@@ -226,7 +240,9 @@ public class ContractService {
 					contract.isArchived(),
 					contract.getAutoRenew(),
 					contract.getNoticePeriodDays(),
-					contract.getRenewalPeriodMonths()
+					contract.getRenewalPeriodMonths(),
+					amendmentCounts.getOrDefault(contract.getId(), 0L).intValue(),
+					openAmendments.get(contract.getId())
 			);
 		}).toList();
 	}
@@ -299,7 +315,9 @@ public class ContractService {
 				contract.isArchived(),
 				contract.getNoticePeriodDays(),
 				contract.getSignedAt(),
-				contract.getRenewalPeriodMonths()
+				contract.getRenewalPeriodMonths(),
+				(int) amendmentRepository.countAppliedByContractId(contract.getId()),
+				amendmentRepository.findOpenByContractId(contract.getId()).map(Amendment::getId).orElse(null)
 		);
 	}
 
@@ -376,6 +394,9 @@ public class ContractService {
 		}
 
 		if (command.archived() != null) {
+			if (Boolean.TRUE.equals(command.archived()) && !contract.isArchived()) {
+				amendmentService.prepareContractClosure(contract.getId());
+			}
 			contract.changeArchived(command.archived());
 		}
 
@@ -432,6 +453,7 @@ public class ContractService {
 		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
 
+		amendmentService.prepareContractClosure(idContract);
 		contract.terminate();
 
 		Contract terminated = repository.updateContract(contract);

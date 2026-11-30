@@ -39,7 +39,7 @@ public class CompanyController {
 	}
 
 	@GetMapping("/all-companies")
-	@PreAuthorize("hasAuthority('ADMIN')")
+	@PreAuthorize("hasAuthority('SUPER_ADMIN')")
 	@ResponseStatus(HttpStatus.OK)
 	public List<CompanyResponse> getAllCompanies() {
 		return service.getAllCompanies(null);

@@ -17,6 +17,7 @@ Ce document décrit comment le backend traite les données personnelles. Il sert
 | Entreprises, tiers particuliers, modèles, contrats, échéances, notifications | Gestion des contrats | Contrat | Jusqu'à suppression par l'utilisateur ou du compte (notifications : 365 jours) |
 | Demandes de signature (email, nom des signataires), PDF signé, journal d'audit | Signature électronique | Contrat | Avec le contrat |
 | Lettres de non-reconduction / résiliation (texte, destinataire, PDF signé) | Aide à la résiliation | Contrat | Avec le contrat ; brouillons supprimables par l'utilisateur |
+| Avenants (texte, conditions modifiées avant/après, PDF signé) et historique des versions | Faire évoluer un contrat signé | Contrat | Avec le contrat ; brouillons supprimables par l'utilisateur |
 | Préférence d'emails (`emailNotifications`) et récapitulatif hebdomadaire du lundi | Prévenir des échéances | Contrat (service demandé) ; désactivable | Jusqu'à la suppression du compte |
 | Hash du jeton du flux calendrier | Abonnement à l'agenda | Contrat | Jusqu'à révocation ou suppression du compte |
 | Inscription en attente (email, code OTP haché) | Vérifier l'email | Contrat | 10 minutes, purge quotidienne |
@@ -75,5 +76,5 @@ La tâche `DataRetentionScheduler` (03:30 Europe/Paris, verrou ShedLock) supprim
 6. Les demandes DocuSeal supprimées sont **archivées** : l'API ne permet pas la suppression définitive. À purger depuis la console DocuSeal ou à encadrer contractuellement.
 7. Les échecs de suppression S3, DocuSeal ou Stripe lors d'un effacement sont écrits au niveau `ERROR` dans les logs : mettre en place une alerte et traiter ces cas manuellement.
 8. Analyse d'impact (AIPD) à évaluer avant d'ouvrir les contrats de travail (CDI, CDD, avenants) : données de salariés, plus sensibles.
-9. Les routes ADMIN `/companies/all-companies`, `/contracts/all-contracts` et `/particular-stakeholders/all-particulars` exposent les données de tous les utilisateurs : à réserver à un petit nombre de comptes ou à supprimer.
+9. Les routes réservées aux SUPER_ADMIN `/companies/all-companies`, `/contracts/all-contracts` et `/particular-stakeholders/all-particulars` exposent les données de tous les utilisateurs : à réserver à un très petit nombre de comptes ou à supprimer. Les rôles USER et ADMIN ont les mêmes droits (aucune organisation n'existe encore).
 10. Le récapitulatif hebdomadaire est un email de service désactivable dans les paramètres du compte ; ajouter un lien de désinscription en un clic dans l'email avant toute campagne plus large.

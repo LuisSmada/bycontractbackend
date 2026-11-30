@@ -1,5 +1,7 @@
 package com.beyond.bycontract.signature.application.service;
 
+import com.beyond.bycontract.amendment.domain.model.Amendment;
+import com.beyond.bycontract.amendment.domain.repository.AmendmentRepository;
 import com.beyond.bycontract.company.domain.exception.CompanyNotFoundException;
 import com.beyond.bycontract.company.domain.model.Company;
 import com.beyond.bycontract.company.domain.model.MainContactCompany;
@@ -65,6 +67,7 @@ public class SignatureService {
 	private final SignatureRequestRepository requestRepository;
 	private final ContractRepository contractRepository;
 	private final LetterRepository letterRepository;
+	private final AmendmentRepository amendmentRepository;
 	private final UserRepository userRepository;
 	private final CompanyRepository companyRepository;
 	private final ParticularStakeholderRepository particularStakeholderRepository;
@@ -78,6 +81,7 @@ public class SignatureService {
 			SignatureRequestRepository requestRepository,
 			ContractRepository contractRepository,
 			LetterRepository letterRepository,
+			AmendmentRepository amendmentRepository,
 			UserRepository userRepository,
 			CompanyRepository companyRepository,
 			ParticularStakeholderRepository particularStakeholderRepository,
@@ -90,6 +94,7 @@ public class SignatureService {
 		this.requestRepository = requestRepository;
 		this.contractRepository = contractRepository;
 		this.letterRepository = letterRepository;
+		this.amendmentRepository = amendmentRepository;
 		this.userRepository = userRepository;
 		this.companyRepository = companyRepository;
 		this.particularStakeholderRepository = particularStakeholderRepository;
@@ -267,6 +272,92 @@ public class SignatureService {
 	public void deleteRequestsOfLetter(UUID idLetter) {
 		cancelPendingLetterRequest(idLetter);
 		requestRepository.deleteByLetterId(idLetter);
+	}
+
+	/**
+	 * Envoie un avenant en signature. Sans signataires fournis, le cocontractant du contrat signe ; signAsAuthor ajoute
+	 * l'utilisateur en premier signataire. Le contrat n'est pas modifié avant la signature : seul l'avenant passe en AWAITING_SIGNATURE.
+	 */
+	@Transactional
+	public void sendAmendmentForSignature(UUID idAmendment, UUID idRequester, List<SignerCommand> requestedSigners, boolean signAsAuthor) {
+		Amendment amendment = amendmentRepository.findById(idAmendment).orElseThrow(() -> new ResourceNotFoundException("Avenant introuvable : " + idAmendment));
+		AuthorizationUtils.verifyOwnership(amendment.getOwnerId(), idRequester);
+		amendment.assertEditable();
+
+		Contract contract = contractRepository.getContractById(amendment.getContractId()).orElseThrow(() -> new ContractNotfoundException(amendment.getContractId()));
+		contract.assertAmendable();
+		// Le contrat a pu changer depuis la rédaction : les modifications doivent toujours être cohérentes
+		contract.validateAmendedTerms(amendment.getChanges());
+
+		if (requestRepository.existsPendingByAmendmentId(idAmendment)) {
+			throw new ConflictException("Une demande de signature est déjà en cours pour cet avenant.");
+		}
+		if (amendment.getBody() == null && (amendment.getPlainText() == null || amendment.getPlainText().isBlank())) {
+			throw new IllegalArgumentException("L'avenant est vide : rédigez-le avant de l'envoyer en signature.");
+		}
+
+		User author = userRepository.getUserById(amendment.getOwnerId()).orElseThrow(() -> new UserNotFoundException(amendment.getOwnerId()));
+
+		List<SignerCommand> signerCommands = new ArrayList<>();
+		if (signAsAuthor) {
+			signerCommands.add(new SignerCommand(author.getFirstName() + " " + author.getLastName(), author.getEmail()));
+		}
+		signerCommands.addAll(requestedSigners == null || requestedSigners.isEmpty() ? defaultCounterparty(contract) : requestedSigners);
+		List<SignerInput> signerInputs = toSignerInputs(signerCommands);
+
+		String html = renderer.render(amendment.getTitle(), amendment.getBody(), amendment.getPlainText(), signerInputs, imageResolver(amendment.getOwnerId()));
+		String documentHash = sha256Hex(html.getBytes(StandardCharsets.UTF_8));
+
+		Instant expireAt = Instant.now().plusSeconds(expireDays * 86_400L);
+		String authorName = clean(author.getFirstName() + " " + author.getLastName());
+		String title = clean(amendment.getTitle());
+
+		CreatedSubmission created = gateway.createSubmission(new SignatureGateway.CreateSubmissionCommand(
+				amendment.getTitle(),
+				html,
+				renderer.footer(amendment.getTitle()),
+				signerInputs,
+				author.getEmail(),
+				author.getEmail(),
+				"Signature demandée : " + title,
+				"Bonjour,\n\n" + authorName + " vous invite à signer le document « " + title + " ».\n\n"
+						+ "Pour le consulter et le signer : {{submitter.link}}\n\nCordialement,\nBYCONTRACT",
+				expireAt,
+				Map.of("amendmentId", idAmendment.toString(), "contractId", amendment.getContractId().toString())
+		));
+
+		TransactionUtils.afterRollback(() -> cancelQuietly(created.externalId()));
+
+		requestRepository.save(SignatureRequest.createForAmendment(
+				amendment.getContractId(),
+				idAmendment,
+				created.externalId(),
+				toSigners(signerInputs, created.signers()),
+				documentHash,
+				LocalDateTime.ofInstant(expireAt, ZoneId.systemDefault())
+		));
+
+		amendment.markAwaitingSignature(LocalDateTime.now());
+		amendmentRepository.save(amendment);
+	}
+
+	@Transactional(readOnly = true)
+	public java.util.Optional<SignatureRequestResponse> getLatestAmendmentRequest(UUID idAmendment) {
+		return requestRepository.findLatestByAmendmentId(idAmendment).map(this::toResponse);
+	}
+
+	/** Annule la demande en cours d'un avenant (archivée chez DocuSeal après la transaction). */
+	public void cancelPendingAmendmentRequest(UUID idAmendment) {
+		requestRepository.findPendingByAmendmentId(idAmendment).ifPresent(request -> {
+			request.cancel();
+			requestRepository.save(request);
+			TransactionUtils.afterCommit(() -> cancelQuietly(request.getExternalId()));
+		});
+	}
+
+	public void deleteRequestsOfAmendment(UUID idAmendment) {
+		cancelPendingAmendmentRequest(idAmendment);
+		requestRepository.deleteByAmendmentId(idAmendment);
 	}
 
 	public boolean hasPendingRequest(UUID idContract) {

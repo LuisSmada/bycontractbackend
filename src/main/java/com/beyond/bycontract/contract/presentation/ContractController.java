@@ -55,7 +55,7 @@ public class ContractController {
 	}
 
 	@GetMapping("/all-contracts")
-	@PreAuthorize("hasAuthority('ADMIN')")
+	@PreAuthorize("hasAuthority('SUPER_ADMIN')")
 	public List<ContractResponse> getAllContractsForAdmin() {
 		return service.getAllContracts(null);
 	}

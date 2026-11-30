@@ -13,12 +13,20 @@ import java.util.UUID;
 
 public interface JpaSignatureRequestRepository extends JpaRepository<SignatureRequestEntity, UUID> {
 
-	// Les demandes de lettres (id_letter non nul) sont exclues : un contrat n'est concerné que par ses propres demandes
-	Optional<SignatureRequestEntity> findFirstByIdContractAndStatusAndIdLetterIsNull(UUID idContract, SignatureRequestStatus status);
+	// Les demandes de lettres et d'avenants sont exclues : un contrat n'est concerné que par ses propres demandes de signature
+	Optional<SignatureRequestEntity> findFirstByIdContractAndStatusAndIdLetterIsNullAndIdAmendmentIsNull(UUID idContract, SignatureRequestStatus status);
 
-	Optional<SignatureRequestEntity> findFirstByIdContractAndIdLetterIsNullOrderByCreatedAtDesc(UUID idContract);
+	Optional<SignatureRequestEntity> findFirstByIdContractAndIdLetterIsNullAndIdAmendmentIsNullOrderByCreatedAtDesc(UUID idContract);
 
-	boolean existsByIdContractAndStatusAndIdLetterIsNull(UUID idContract, SignatureRequestStatus status);
+	boolean existsByIdContractAndStatusAndIdLetterIsNullAndIdAmendmentIsNull(UUID idContract, SignatureRequestStatus status);
+
+	Optional<SignatureRequestEntity> findFirstByIdAmendmentAndStatus(UUID idAmendment, SignatureRequestStatus status);
+
+	Optional<SignatureRequestEntity> findFirstByIdAmendmentOrderByCreatedAtDesc(UUID idAmendment);
+
+	boolean existsByIdAmendmentAndStatus(UUID idAmendment, SignatureRequestStatus status);
+
+	void deleteByIdAmendment(UUID idAmendment);
 
 	Optional<SignatureRequestEntity> findFirstByIdLetterAndStatus(UUID idLetter, SignatureRequestStatus status);
 

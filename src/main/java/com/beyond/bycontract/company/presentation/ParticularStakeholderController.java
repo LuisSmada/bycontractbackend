@@ -35,7 +35,7 @@ public class ParticularStakeholderController {
     }
 
     @GetMapping("/all-particulars")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('SUPER_ADMIN')")
     @ResponseStatus(HttpStatus.OK)
     public List<ParticularStakeholderResponse> getAllParticularsForAdmin() {
         return service.getAll(null);

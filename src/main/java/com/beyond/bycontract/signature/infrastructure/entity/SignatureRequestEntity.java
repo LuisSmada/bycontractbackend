@@ -17,6 +17,7 @@ import java.util.UUID;
 @Table(name = "signature_requests", indexes = {
 		@Index(name = "idx_signature_requests_contract", columnList = "id_contract"),
 		@Index(name = "idx_signature_requests_letter", columnList = "id_letter"),
+		@Index(name = "idx_signature_requests_amendment", columnList = "id_amendment"),
 		@Index(name = "idx_signature_requests_external", columnList = "external_id", unique = true)
 })
 @Getter
@@ -69,6 +70,10 @@ public class SignatureRequestEntity {
 	// Null pour une demande de signature de contrat ; sinon la lettre concernée
 	@Column(name = "id_letter")
 	private UUID idLetter;
+
+	// Null sauf pour une demande de signature d'avenant
+	@Column(name = "id_amendment")
+	private UUID idAmendment;
 
 	@Version
 	@Column(name = "version", nullable = false)

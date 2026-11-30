@@ -1,11 +1,6 @@
 package com.beyond.bycontract.letter.application.service;
 
-import com.beyond.bycontract.company.domain.exception.CompanyNotFoundException;
-import com.beyond.bycontract.company.domain.model.Company;
-import com.beyond.bycontract.company.domain.model.MainContactCompany;
-import com.beyond.bycontract.company.domain.model.ParticularStakeholder;
-import com.beyond.bycontract.company.domain.repository.CompanyRepository;
-import com.beyond.bycontract.company.domain.repository.ParticularStakeholderRepository;
+import com.beyond.bycontract.contract.application.service.ContractCounterpartyResolver;
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
@@ -58,8 +53,7 @@ public class LetterService {
 
 	private final LetterRepository letterRepository;
 	private final ContractRepository contractRepository;
-	private final CompanyRepository companyRepository;
-	private final ParticularStakeholderRepository particularStakeholderRepository;
+	private final ContractCounterpartyResolver counterpartyResolver;
 	private final UserRepository userRepository;
 	private final SignatureService signatureService;
 	private final LetterPdfRenderer pdfRenderer;
@@ -86,7 +80,7 @@ public class LetterService {
 		LocalDate endDate = resolveEndDate(command, contract, letterDate);
 
 		User sender = userRepository.getUserById(idRequester).orElseThrow(() -> new UserNotFoundException(idRequester));
-		Recipient recipient = resolveRecipient(contract, command.recipientAddress());
+		ContractCounterpartyResolver.Counterparty recipient = counterpartyResolver.resolve(contract, command.recipientAddress());
 
 		LetterGenerator.Result generated = LetterGenerator.generate(new LetterGenerator.Input(
 				command.kind(),
@@ -210,25 +204,6 @@ public class LetterService {
 		throw new IllegalArgumentException("Indiquez la date de fin du contrat (terminationDate) : le contrat n'a ni expiration ni préavis.");
 	}
 
-	private record Recipient(String name, String contact, String address) {}
-
-	private Recipient resolveRecipient(Contract contract, String addressOverride) {
-		String override = blankToNull(addressOverride);
-
-		if (contract.getIdCompany() != null) {
-			Company company = companyRepository.getCompanyById(contract.getIdCompany())
-					.orElseThrow(() -> new CompanyNotFoundException(contract.getIdCompany()));
-			MainContactCompany contact = company.getMainContactCompany();
-			String contactName = contact == null ? null : blankToNull((nullToEmpty(contact.getFirstName()) + " " + nullToEmpty(contact.getLastName())).trim());
-			return new Recipient(company.getName(), contactName, override != null ? override : blankToNull(company.getAddress()));
-		}
-
-		ParticularStakeholder particular = particularStakeholderRepository.getParticularStakeholderById(contract.getIdParticularStakeholder())
-				.orElseThrow(() -> new ResourceNotFoundException("No particular stakeholder found with id: " + contract.getIdParticularStakeholder()));
-		return new Recipient(particular.getFirstName() + " " + particular.getLastName(), null,
-				override != null ? override : blankToNull(particular.getAddress()));
-	}
-
 	LetterResponse toResponse(Letter letter, Contract contract) {
 		LocalDate today = LocalDate.now(clock);
 		Long daysUntil = letter.getNoticeDeadline() == null ? null : ChronoUnit.DAYS.between(today, letter.getNoticeDeadline());
@@ -303,9 +278,5 @@ public class LetterService {
 
 	private static String blankToNull(String value) {
 		return value == null || value.isBlank() ? null : value;
-	}
-
-	private static String nullToEmpty(String value) {
-		return value == null ? "" : value;
 	}
 }

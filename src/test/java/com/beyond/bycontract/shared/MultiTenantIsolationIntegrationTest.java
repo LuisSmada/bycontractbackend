@@ -119,10 +119,10 @@ class MultiTenantIsolationIntegrationTest {
 	@Test
 	void templatesAreNotVisibleToOtherUsers() {
 		var template = templateService.createTemplate(new CreateTemplateCommand(
-				"NDA", userA, TemplateStatus.ACTIVE, new ObjectMapper().createObjectNode()));
+				"NDA", userA, TemplateStatus.ACTIVE, new ObjectMapper().createObjectNode(), null, null));
 
-		assertEquals(1, templateService.getAllTemplates(userA).size());
-		assertTrue(templateService.getAllTemplates(userB).isEmpty());
+		assertEquals(1, templateService.getAllTemplates(userA, null, null).size());
+		assertTrue(templateService.getAllTemplates(userB, null, null).isEmpty());
 		assertThrows(AccessDeniedException.class, () -> templateService.findTemplateById(template.id(), userB));
 		assertNotNull(templateService.findTemplateById(template.id(), userA));
 	}
@@ -143,7 +143,7 @@ class MultiTenantIsolationIntegrationTest {
 	@Test
 	void contractCannotBeCreatedFromAnotherUsersTemplate() {
 		var template = templateService.createTemplate(new CreateTemplateCommand(
-				"NDA", userA, TemplateStatus.ACTIVE, new ObjectMapper().createObjectNode()));
+				"NDA", userA, TemplateStatus.ACTIVE, new ObjectMapper().createObjectNode(), null, null));
 
 		assertThrows(AccessDeniedException.class,
 				() -> contractService.create(contractCommand(userB, null, null, template.id())));

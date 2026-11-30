@@ -63,6 +63,7 @@ public class JdbcPersonalDataExporter implements PersonalDataExporter {
 		result.put("particularStakeholders", rows("SELECT * FROM particular_stakeholders WHERE id_creator = ? ORDER BY created_at", idUser));
 		result.put("templates", rows("SELECT * FROM templates WHERE id_author = ? ORDER BY created_at", idUser));
 		result.put("contracts", contracts);
+		result.put("amendments", rows("SELECT * FROM amendments WHERE owner_id = ? ORDER BY contract_id, number", idUser));
 		result.put("letters", rows("SELECT * FROM letters WHERE owner_id = ? ORDER BY created_at", idUser));
 		result.put("deadlines", rows("SELECT * FROM deadlines WHERE owner_id = ? ORDER BY due_date", idUser));
 		result.put("notifications", rows("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at", idUser));

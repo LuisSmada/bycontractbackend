@@ -287,6 +287,69 @@ public class Contract {
 		this.contractContent.setModifiedAt(this.modifiedAt);
 	}
 
+	// Un avenant ne s'applique qu'à un contrat en vigueur (signé ou actif) et non archivé
+	public void assertAmendable() {
+		if (archived) {
+			throw new ContractStateException("Un contrat archivé ne peut pas recevoir d'avenant.");
+		}
+		if (contractStatus != ContractStatus.SIGNED && contractStatus != ContractStatus.ACTIVE) {
+			throw new ContractStateException("Seul un contrat signé ou actif peut recevoir un avenant.");
+		}
+	}
+
+	public ContractTerms currentTerms() {
+		return new ContractTerms(expirationDate, value, noticePeriodDays, autoRenew, renewalPeriodMonths);
+	}
+
+	// Vérifie qu'une modification de conditions est cohérente avec le contrat, sans rien changer (400 sinon)
+	public void validateAmendedTerms(ContractTerms changes) {
+		resolveAmendedTerms(changes);
+	}
+
+	/**
+	 * Applique les conditions d'un avenant signé. Comme la reconduction tacite, c'est une opération du serveur :
+	 * le verrouillage des contrats signés ne s'applique pas. Retourne les conditions d'avant.
+	 */
+	public ContractTerms applyAmendedTerms(ContractTerms changes) {
+		assertAmendable();
+		ContractTerms before = currentTerms();
+		ContractTerms after = resolveAmendedTerms(changes);
+
+		this.expirationDate = after.expirationDate();
+		this.value = after.value();
+		this.noticePeriodDays = after.noticePeriodDays();
+		this.autoRenew = after.autoRenew();
+		this.renewalPeriodMonths = after.renewalPeriodMonths();
+		this.modifiedAt = LocalDateTime.now();
+		return before;
+	}
+
+	// Mêmes règles que update() : toutes les validations passent avant toute mutation
+	private ContractTerms resolveAmendedTerms(ContractTerms changes) {
+		LocalDate finalExpiration = changes.expirationDate() != null ? changes.expirationDate() : this.expirationDate;
+		validateDates(this.effectiveDate, finalExpiration);
+		validateNoticePeriod(changes.noticePeriodDays());
+		if (changes.value() != null && changes.value().signum() < 0) {
+			throw new IllegalArgumentException("La valeur du contrat ne peut pas être négative.");
+		}
+
+		Boolean finalAutoRenew = changes.autoRenew() != null ? changes.autoRenew() : this.autoRenew;
+		Integer finalRenewal = changes.renewalPeriodMonths() != null ? changes.renewalPeriodMonths() : this.renewalPeriodMonths;
+		// Sans reconduction automatique, la durée de reconduction n'a plus de sens
+		if (changes.renewalPeriodMonths() == null && !Boolean.TRUE.equals(finalAutoRenew)) {
+			finalRenewal = null;
+		}
+		validateRenewalPeriod(finalAutoRenew, finalRenewal);
+
+		return new ContractTerms(
+				finalExpiration,
+				changes.value() != null ? changes.value() : this.value,
+				changes.noticePeriodDays() != null ? changes.noticePeriodDays() : this.noticePeriodDays,
+				finalAutoRenew,
+				finalRenewal
+		);
+	}
+
 	public void terminate() {
 		if (contractStatus != ContractStatus.SIGNED && contractStatus != ContractStatus.ACTIVE) {
 			throw new ContractStateException("Seul un contrat signé ou actif peut être résilié.");

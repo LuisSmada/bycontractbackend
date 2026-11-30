@@ -1,5 +1,7 @@
 package com.beyond.bycontract.signature.application.service;
 
+import com.beyond.bycontract.amendment.application.service.AmendmentApplier;
+import com.beyond.bycontract.amendment.domain.repository.AmendmentRepository;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
@@ -35,6 +37,8 @@ public class SignatureWebhookService {
 	private final SignatureRequestRepository requestRepository;
 	private final ContractRepository contractRepository;
 	private final LetterRepository letterRepository;
+	private final AmendmentRepository amendmentRepository;
+	private final AmendmentApplier amendmentApplier;
 	private final SignatureGateway gateway;
 	private final S3StorageService storageService;
 	private final DeadlineSyncService deadlineSyncService;
@@ -57,28 +61,33 @@ public class SignatureWebhookService {
 			case "submission.expired" -> pending(data.path("id").asText("")).ifPresent(request -> {
 				request.expire();
 				requestRepository.save(request);
-				releaseLetter(request);
+				releaseDocument(request);
 				notifyOwner(request, NotificationType.SIGNATURE_EXPIRED, "Demande de signature expirée : ");
 			});
 			// Archivée depuis la console DocuSeal : une annulation faite par BYCONTRACT n'est plus PENDING ici
 			case "submission.archived" -> pending(data.path("id").asText("")).ifPresent(request -> {
 				request.cancel();
 				requestRepository.save(request);
-				releaseLetter(request);
+				releaseDocument(request);
 			});
 			default -> log.debug("Évènement DocuSeal ignoré : {}", eventType);
 		}
 	}
 
-	// Une lettre dont la demande n'aboutit pas redevient un brouillon modifiable
-	private void releaseLetter(SignatureRequest request) {
-		if (request.getIdLetter() == null) {
-			return;
+	// Une lettre ou un avenant dont la demande n'aboutit pas redevient un brouillon modifiable
+	private void releaseDocument(SignatureRequest request) {
+		if (request.getIdLetter() != null) {
+			letterRepository.findById(request.getIdLetter()).ifPresent(letter -> {
+				letter.backToDraft(LocalDateTime.now(clock));
+				letterRepository.save(letter);
+			});
 		}
-		letterRepository.findById(request.getIdLetter()).ifPresent(letter -> {
-			letter.backToDraft(LocalDateTime.now(clock));
-			letterRepository.save(letter);
-		});
+		if (request.getIdAmendment() != null) {
+			amendmentRepository.findById(request.getIdAmendment()).ifPresent(amendment -> {
+				amendment.backToDraft(LocalDateTime.now(clock));
+				amendmentRepository.save(amendment);
+			});
+		}
 	}
 
 	private void onSignerCompleted(JsonNode data) {
@@ -93,7 +102,7 @@ public class SignatureWebhookService {
 			String reason = data.path("decline_reason").asText(null);
 			request.decline(data.path("role").asText(""), reason != null && reason.length() > 1000 ? reason.substring(0, 1000) : reason);
 			requestRepository.save(request);
-			releaseLetter(request);
+			releaseDocument(request);
 			notifyOwner(request, NotificationType.SIGNATURE_DECLINED, "Signature refusée : ");
 		});
 	}
@@ -103,6 +112,12 @@ public class SignatureWebhookService {
 			letterRepository.findById(request.getIdLetter()).ifPresent(letter ->
 					notificationService.notify(letter.getOwnerId(), type, titlePrefix + letter.getTitle(),
 							titlePrefix + letter.getTitle() + ".", letter.getContractId(), null));
+			return;
+		}
+		if (request.getIdAmendment() != null) {
+			amendmentRepository.findById(request.getIdAmendment()).ifPresent(amendment ->
+					notificationService.notify(amendment.getOwnerId(), type, titlePrefix + amendment.getTitle(),
+							titlePrefix + amendment.getTitle() + ".", amendment.getContractId(), null));
 			return;
 		}
 		contractRepository.getContractById(request.getIdContract()).ifPresent(contract ->
@@ -130,9 +145,11 @@ public class SignatureWebhookService {
 
 		// Clés déterministes : un rejeu du webhook écrase les mêmes objets au lieu d'en créer d'autres
 		// Les fichiers d'une lettre vivent sous le dossier du contrat : la suppression du contrat ou du compte les emporte
-		String folder = request.getIdLetter() == null
-				? "contracts/%s/".formatted(request.getIdContract())
-				: "contracts/%s/letters/%s/".formatted(request.getIdContract(), request.getIdLetter());
+		String folder = request.getIdLetter() != null
+				? "contracts/%s/letters/%s/".formatted(request.getIdContract(), request.getIdLetter())
+				: request.getIdAmendment() != null
+				? "contracts/%s/amendments/%s/".formatted(request.getIdContract(), request.getIdAmendment())
+				: "contracts/%s/".formatted(request.getIdContract());
 		String signedKey = folder + "signed_%s.pdf".formatted(externalId);
 		storageService.uploadBytes(signedKey, signedPdf, "application/pdf");
 
@@ -147,6 +164,12 @@ public class SignatureWebhookService {
 
 		if (request.getIdLetter() != null) {
 			completeLetter(request, signedKey);
+			return;
+		}
+		if (request.getIdAmendment() != null) {
+			// Applique l'avenant au contrat si sa date d'effet est atteinte
+			amendmentApplier.recordSignature(request.getIdAmendment(), signedKey, LocalDate.now(clock));
+			log.info("Avenant {} signé via DocuSeal (demande {})", request.getIdAmendment(), externalId);
 			return;
 		}
 
