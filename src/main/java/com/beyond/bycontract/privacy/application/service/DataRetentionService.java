@@ -41,7 +41,9 @@ public class DataRetentionService {
 	public void applyRetention() {
 		LocalDateTime now = LocalDateTime.now(clock);
 
-		int tokens = purger.deleteExpiredPasswordResetTokens(now);
+		// Les jetons sont horodatés avec l'heure du serveur (PasswordResetToken.isExpired) : on les compare à la même horloge,
+		// sinon sur un serveur en UTC un jeton encore valide serait supprimé par la tâche de 03:30 (Paris)
+		int tokens = purger.deleteExpiredPasswordResetTokens(LocalDateTime.now());
 		int notifications = purger.deleteNotificationsCreatedBefore(now.minusDays(notificationsDays));
 		int auditLogs = purger.deleteAuditLogsCreatedBefore(now.minusDays(auditLogDays));
 
