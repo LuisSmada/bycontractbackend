@@ -36,18 +36,19 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 		entity.setDeclineReason(request.getDeclineReason());
 		entity.setExpiresAt(request.getExpiresAt());
 		entity.setCompletedAt(request.getCompletedAt());
+		entity.setIdLetter(request.getIdLetter());
 
 		return toDomain(jpaRepository.save(entity));
 	}
 
 	@Override
 	public Optional<SignatureRequest> findPendingByContractId(UUID idContract) {
-		return jpaRepository.findFirstByIdContractAndStatus(idContract, SignatureRequestStatus.PENDING).map(this::toDomain);
+		return jpaRepository.findFirstByIdContractAndStatusAndIdLetterIsNull(idContract, SignatureRequestStatus.PENDING).map(this::toDomain);
 	}
 
 	@Override
 	public Optional<SignatureRequest> findLatestByContractId(UUID idContract) {
-		return jpaRepository.findFirstByIdContractOrderByCreatedAtDesc(idContract).map(this::toDomain);
+		return jpaRepository.findFirstByIdContractAndIdLetterIsNullOrderByCreatedAtDesc(idContract).map(this::toDomain);
 	}
 
 	@Override
@@ -57,7 +58,27 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 
 	@Override
 	public boolean existsPendingByContractId(UUID idContract) {
-		return jpaRepository.existsByIdContractAndStatus(idContract, SignatureRequestStatus.PENDING);
+		return jpaRepository.existsByIdContractAndStatusAndIdLetterIsNull(idContract, SignatureRequestStatus.PENDING);
+	}
+
+	@Override
+	public Optional<SignatureRequest> findPendingByLetterId(UUID idLetter) {
+		return jpaRepository.findFirstByIdLetterAndStatus(idLetter, SignatureRequestStatus.PENDING).map(this::toDomain);
+	}
+
+	@Override
+	public Optional<SignatureRequest> findLatestByLetterId(UUID idLetter) {
+		return jpaRepository.findFirstByIdLetterOrderByCreatedAtDesc(idLetter).map(this::toDomain);
+	}
+
+	@Override
+	public boolean existsPendingByLetterId(UUID idLetter) {
+		return jpaRepository.existsByIdLetterAndStatus(idLetter, SignatureRequestStatus.PENDING);
+	}
+
+	@Override
+	public void deleteByLetterId(UUID idLetter) {
+		jpaRepository.deleteByIdLetter(idLetter);
 	}
 
 	@Override
@@ -79,7 +100,8 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 				entity.getDeclineReason(),
 				entity.getExpiresAt(),
 				entity.getCreatedAt(),
-				entity.getCompletedAt()
+				entity.getCompletedAt(),
+				entity.getIdLetter()
 		);
 	}
 }

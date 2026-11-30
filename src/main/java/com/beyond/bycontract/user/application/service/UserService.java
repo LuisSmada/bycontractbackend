@@ -1,5 +1,7 @@
 package com.beyond.bycontract.user.application.service;
 
+import com.beyond.bycontract.privacy.domain.model.PrivacyAuditAction;
+import com.beyond.bycontract.privacy.domain.repository.PrivacyAuditLogRepository;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
 import com.beyond.bycontract.user.application.dto.ChangeUserPasswordCommand;
@@ -33,6 +35,8 @@ public class UserService {
 	private PaymentGateway paymentGateway;
 	@Autowired
 	private ApplicationEventPublisher eventPublisher;
+	@Autowired
+	private PrivacyAuditLogRepository auditLog;
 
 	private UserResponse buildUserResponse(User user) {
 		return new UserResponse(
@@ -40,7 +44,8 @@ public class UserService {
 				user.getLastName(),
 				user.getEmail(),
 				user.getCreatedAt(),
-				user.getModifiedAt()
+				user.getModifiedAt(),
+				user.wantsEmailNotifications()
 		);
 	}
 
@@ -50,7 +55,7 @@ public class UserService {
 				command.firstName(),
 				command.lastName(),
 				command.email(),
-				command.password()
+				passwordEncoder.encode(command.password())
 		);
 		User savedUser = userRepository.createUser(user);
 		return buildUserResponse(savedUser);
@@ -75,6 +80,8 @@ public class UserService {
 
 		UserDataPurger.PurgeResult purged = userDataPurger.purge(id, user.getEmail());
 		userRepository.deleteUserById(id);
+		// Preuve de l'effacement : référence technique uniquement, sans email ni nom
+		auditLog.record(id, PrivacyAuditAction.ACCOUNT_DELETED);
 		eventPublisher.publishEvent(new UserDeletedEvent(id, purged.contractIds(), purged.signatureExternalIds(), user.getStripeIdCustomer()));
 	}
 
@@ -85,7 +92,8 @@ public class UserService {
 		user.updateUser(
 				command.firstName(),
 				command.lastName(),
-				command.email()
+				command.email(),
+				command.emailNotifications()
 		);
 
 		User updatedUser = userRepository.updateUser(user);
@@ -104,6 +112,7 @@ public class UserService {
 
 		user.changePassword(passwordEncoder.encode(command.newPassword()));
 		userRepository.changeUserPassword(user);
+		auditLog.record(user.getId(), PrivacyAuditAction.PASSWORD_CHANGED);
 	}
 
 	public Optional<User> getUserByEmail(String email) {

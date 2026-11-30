@@ -3,6 +3,7 @@ package com.beyond.bycontract.signature.application.service;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.letter.domain.repository.LetterRepository;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
 import com.beyond.bycontract.notification.application.service.NotificationService;
 import com.beyond.bycontract.notification.domain.model.NotificationType;
@@ -21,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Service
@@ -32,6 +34,7 @@ public class SignatureWebhookService {
 
 	private final SignatureRequestRepository requestRepository;
 	private final ContractRepository contractRepository;
+	private final LetterRepository letterRepository;
 	private final SignatureGateway gateway;
 	private final S3StorageService storageService;
 	private final DeadlineSyncService deadlineSyncService;
@@ -54,15 +57,28 @@ public class SignatureWebhookService {
 			case "submission.expired" -> pending(data.path("id").asText("")).ifPresent(request -> {
 				request.expire();
 				requestRepository.save(request);
+				releaseLetter(request);
 				notifyOwner(request, NotificationType.SIGNATURE_EXPIRED, "Demande de signature expirée : ");
 			});
 			// Archivée depuis la console DocuSeal : une annulation faite par BYCONTRACT n'est plus PENDING ici
 			case "submission.archived" -> pending(data.path("id").asText("")).ifPresent(request -> {
 				request.cancel();
 				requestRepository.save(request);
+				releaseLetter(request);
 			});
 			default -> log.debug("Évènement DocuSeal ignoré : {}", eventType);
 		}
+	}
+
+	// Une lettre dont la demande n'aboutit pas redevient un brouillon modifiable
+	private void releaseLetter(SignatureRequest request) {
+		if (request.getIdLetter() == null) {
+			return;
+		}
+		letterRepository.findById(request.getIdLetter()).ifPresent(letter -> {
+			letter.backToDraft(LocalDateTime.now(clock));
+			letterRepository.save(letter);
+		});
 	}
 
 	private void onSignerCompleted(JsonNode data) {
@@ -77,11 +93,18 @@ public class SignatureWebhookService {
 			String reason = data.path("decline_reason").asText(null);
 			request.decline(data.path("role").asText(""), reason != null && reason.length() > 1000 ? reason.substring(0, 1000) : reason);
 			requestRepository.save(request);
+			releaseLetter(request);
 			notifyOwner(request, NotificationType.SIGNATURE_DECLINED, "Signature refusée : ");
 		});
 	}
 
 	private void notifyOwner(SignatureRequest request, NotificationType type, String titlePrefix) {
+		if (request.getIdLetter() != null) {
+			letterRepository.findById(request.getIdLetter()).ifPresent(letter ->
+					notificationService.notify(letter.getOwnerId(), type, titlePrefix + letter.getTitle(),
+							titlePrefix + letter.getTitle() + ".", letter.getContractId(), null));
+			return;
+		}
 		contractRepository.getContractById(request.getIdContract()).ifPresent(contract ->
 				notificationService.notify(contract.getIdAuthor(), type, titlePrefix + contract.getName(),
 						titlePrefix + contract.getName() + ".", contract.getId(), null));
@@ -106,17 +129,26 @@ public class SignatureWebhookService {
 		}
 
 		// Clés déterministes : un rejeu du webhook écrase les mêmes objets au lieu d'en créer d'autres
-		String signedKey = "contracts/%s/signed_%s.pdf".formatted(request.getIdContract(), externalId);
+		// Les fichiers d'une lettre vivent sous le dossier du contrat : la suppression du contrat ou du compte les emporte
+		String folder = request.getIdLetter() == null
+				? "contracts/%s/".formatted(request.getIdContract())
+				: "contracts/%s/letters/%s/".formatted(request.getIdContract(), request.getIdLetter());
+		String signedKey = folder + "signed_%s.pdf".formatted(externalId);
 		storageService.uploadBytes(signedKey, signedPdf, "application/pdf");
 
 		String auditKey = null;
 		if (state.auditLogUrl() != null) {
-			auditKey = "contracts/%s/audit_%s.pdf".formatted(request.getIdContract(), externalId);
+			auditKey = folder + "audit_%s.pdf".formatted(externalId);
 			storageService.uploadBytes(auditKey, gateway.download(state.auditLogUrl()), "application/pdf");
 		}
 
 		request.complete(signedKey, auditKey, SignatureService.sha256Hex(signedPdf));
 		requestRepository.save(request);
+
+		if (request.getIdLetter() != null) {
+			completeLetter(request, signedKey);
+			return;
+		}
 
 		Optional<Contract> contract = contractRepository.getContractById(request.getIdContract());
 		if (contract.isPresent() && contract.get().getContractStatus() == ContractStatus.AWAITING_SIGNATURE) {
@@ -131,6 +163,21 @@ public class SignatureWebhookService {
 		} else {
 			log.warn("Demande {} terminée mais le contrat {} n'est plus en attente de signature : statut inchangé", externalId, request.getIdContract());
 		}
+	}
+
+	// Une lettre signée ne change ni le statut du contrat ni ses échéances : l'utilisateur doit encore l'envoyer au destinataire
+	private void completeLetter(SignatureRequest request, String signedKey) {
+		letterRepository.findById(request.getIdLetter()).ifPresentOrElse(letter -> {
+			letter.markSigned(signedKey, LocalDateTime.now(clock));
+			letterRepository.save(letter);
+
+			String deadline = letter.getNoticeDeadline() == null ? "" : " avant le " + letter.getNoticeDeadline().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+			notificationService.notify(letter.getOwnerId(), NotificationType.SIGNATURE_COMPLETED,
+					"Lettre signée : " + letter.getTitle(),
+					"La lettre « " + letter.getTitle() + " » est signée. Pensez à l'envoyer à votre cocontractant" + deadline + ".",
+					letter.getContractId(), null);
+			log.info("Lettre {} signée via DocuSeal (demande {})", letter.getId(), request.getExternalId());
+		}, () -> log.warn("Demande {} terminée mais la lettre {} n'existe plus", request.getExternalId(), request.getIdLetter()));
 	}
 
 	// Verrouille la demande ; inconnue ou déjà traitée : on l'ignore (réponse 200 pour que DocuSeal ne rejoue pas)

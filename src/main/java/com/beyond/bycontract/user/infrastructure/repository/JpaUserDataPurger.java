@@ -27,6 +27,7 @@ public class JpaUserDataPurger implements UserDataPurger {
 				.setParameter("user", idUser).executeUpdate();
 		delete("DELETE FROM DeadlineEntity d WHERE d.ownerId = :user", "user", idUser);
 		delete("DELETE FROM NotificationEntity n WHERE n.userId = :user", "user", idUser);
+		delete("DELETE FROM LetterEntity l WHERE l.ownerId = :user", "user", idUser);
 		if (!contractIds.isEmpty()) {
 			signatureExternalIds = em.createQuery("SELECT r.externalId FROM SignatureRequestEntity r WHERE r.idContract IN :ids", String.class)
 					.setParameter("ids", contractIds)
@@ -37,7 +38,7 @@ public class JpaUserDataPurger implements UserDataPurger {
 			delete("DELETE FROM ContractEntity c WHERE c.id IN :ids", "ids", contractIds);
 		}
 
-		// Les modèles sont visibles de tous : les contrats d'autres utilisateurs créés depuis ceux-ci perdent juste le lien
+		// Nettoyage défensif : d'anciens contrats d'autres utilisateurs pourraient encore référencer un modèle supprimé
 		em.createQuery("UPDATE ContractEntity c SET c.template = NULL WHERE c.template.id IN (SELECT t.id FROM TemplateEntity t WHERE t.user.id = :user)")
 				.setParameter("user", idUser).executeUpdate();
 		delete("DELETE FROM TemplateEntity t WHERE t.user.id = :user", "user", idUser);

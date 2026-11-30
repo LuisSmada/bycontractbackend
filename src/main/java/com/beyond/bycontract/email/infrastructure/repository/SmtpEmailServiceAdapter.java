@@ -1,7 +1,9 @@
 package com.beyond.bycontract.email.infrastructure.repository;
 
+import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import com.beyond.bycontract.shared.exception.ExternalServiceException;
+import com.beyond.bycontract.shared.utils.EuroFormat;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
@@ -14,10 +16,18 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
+import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class SmtpEmailServiceAdapter implements EmailRepository {
+
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRANCE);
 
     private final JavaMailSender mailSender;
     private final SpringTemplateEngine templateEngine;
@@ -43,9 +53,10 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
             helper.addInline("logoImage", logo);
 
             mailSender.send(message);
-            log.info("Email '{}' envoye avec succes a {}", templateName, toEmail);
+            log.info("Email '{}' envoye avec succes", templateName);
         }catch (MessagingException e) {
-            log.error("Échec de l'envoi de l'email '{}' à {}", templateName, toEmail, e);
+            // L'adresse du destinataire est une donnée personnelle : elle ne doit pas apparaître dans les logs
+            log.error("Échec de l'envoi de l'email '{}'", templateName, e);
             throw new ExternalServiceException("Erreur technique lors de l'envoi de l'email.", e);
         }
     }
@@ -92,6 +103,47 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
         context.setVariable("firstName", firstName);
         context.setVariable("frontEndUrl", frontEndUrl);
         sendHtmlEmail(toEmail, "Votre essai gratuit est terminé - BYCONTRACT", "trial-expired", context);
+    }
+
+    @Async
+    @Override
+    public void sendWeeklyDigestEmail(String toEmail, String firstName, WeeklyDigest digest, String frontEndUrl) {
+        Context context = new Context();
+        context.setVariable("firstName", firstName);
+        context.setVariable("frontEndUrl", frontEndUrl);
+        context.setVariable("overdue", digest.overdue().stream().map(this::toView).toList());
+        context.setVariable("upcoming", digest.upcoming().stream().map(this::toView).toList());
+        context.setVariable("amountAtStake", digest.amountAtStake() == null ? null : formatEuros(digest.amountAtStake()));
+        int count = digest.overdue().size() + digest.upcoming().size();
+        sendHtmlEmail(toEmail, "Vos échéances de la semaine (" + count + ") - BYCONTRACT", "weekly-digest", context);
+    }
+
+    private Map<String, Object> toView(WeeklyDigest.Line line) {
+        Map<String, Object> view = new HashMap<>();
+        view.put("date", DATE_FORMAT.format(line.dueDate()));
+        view.put("title", line.title());
+        view.put("contractName", line.contractName());
+        view.put("partyName", line.partyName());
+        view.put("amount", line.amountAtStake() == null ? null : formatEuros(line.amountAtStake()));
+        view.put("overdue", line.daysLeft() < 0);
+        view.put("when", describeDays(line.daysLeft()));
+        return view;
+    }
+
+    static String describeDays(long daysLeft) {
+        if (daysLeft < 0) {
+            long late = -daysLeft;
+            return "en retard de " + late + (late > 1 ? " jours" : " jour");
+        }
+        if (daysLeft == 0) {
+            return "aujourd'hui";
+        }
+        return "dans " + daysLeft + (daysLeft > 1 ? " jours" : " jour");
+    }
+
+    // Ex. « 12 000 € » ; espaces insécables pour que le montant ne soit jamais coupé en fin de ligne
+    static String formatEuros(BigDecimal amount) {
+        return EuroFormat.format(amount);
     }
 
     @Async

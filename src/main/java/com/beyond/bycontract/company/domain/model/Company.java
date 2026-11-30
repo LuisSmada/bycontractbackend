@@ -88,14 +88,6 @@ public class Company {
 
 	@Override
 	public String toString() {
-		return "Company{" +
-				"id=" + id +
-				", idCreator=" + idCreator +
-				", name='" + name + '\'' +
-				", siret='" + siret + '\'' +
-				", address='" + address + '\'' +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		return "Company{id=" + id + '}';
 	}
 }

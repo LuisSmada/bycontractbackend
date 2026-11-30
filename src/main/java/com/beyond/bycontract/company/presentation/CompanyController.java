@@ -12,10 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -70,13 +67,6 @@ public class CompanyController {
 	public CompanyResponse updateCompanyById(@PathVariable UUID idCompany, @Valid @RequestBody UpdateCompanyRequest request, @AuthenticationPrincipal CustomUserDetails currentUser) {
 		UpdateCompanyCommand command = request.toCommand(idCompany, currentUser.getId());
 		return service.updateCompanyById(command);
-	}
-
-	@GetMapping("/test-role")
-	public ResponseEntity<String> testRole() {
-		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		System.out.println("LES AUTORITÉS DE L'UTILISATEUR SONT : " + auth.getAuthorities());
-		return ResponseEntity.ok("Regarde la console !");
 	}
 }
 

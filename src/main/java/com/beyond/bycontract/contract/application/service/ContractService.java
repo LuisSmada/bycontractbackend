@@ -20,6 +20,7 @@ import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.shared.infrastructure.S3StorageService;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
 import com.beyond.bycontract.shared.utils.TransactionUtils;
+import com.beyond.bycontract.letter.application.service.LetterService;
 import com.beyond.bycontract.signature.application.service.SignatureService;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
@@ -55,6 +56,7 @@ public class ContractService {
 	private final TemplateRepository templateRepository;
 	private final S3StorageService s3StorageService;
 	private final SignatureService signatureService;
+	private final LetterService letterService;
 	private final DeadlineSyncService deadlineSyncService;
 	private final Clock clock;
 
@@ -137,6 +139,7 @@ public class ContractService {
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
 		contract.assertDeletable();
 		// Annule la demande DocuSeal en cours et supprime l'historique de signature
+		letterService.deleteLettersOfContract(id);
 		signatureService.deleteRequestsOfContract(id);
 		deadlineSyncService.deleteForContract(id);
 		repository.deleteContractById(id);

@@ -18,5 +18,14 @@ public interface SignatureRequestRepository {
 
 	boolean existsPendingByContractId(UUID idContract);
 
+	Optional<SignatureRequest> findPendingByLetterId(UUID idLetter);
+
+	Optional<SignatureRequest> findLatestByLetterId(UUID idLetter);
+
+	boolean existsPendingByLetterId(UUID idLetter);
+
+	void deleteByLetterId(UUID idLetter);
+
+	// Toutes les demandes du contrat, lettres comprises
 	void deleteByContractId(UUID idContract);
 }

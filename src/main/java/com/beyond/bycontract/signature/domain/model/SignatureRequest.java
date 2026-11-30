@@ -28,10 +28,17 @@ public class SignatureRequest {
 	private LocalDateTime expiresAt;
 	private LocalDateTime createdAt;
 	private LocalDateTime completedAt;
+	// Renseigné quand la demande concerne une lettre du contrat et non le contrat lui-même
+	private UUID idLetter;
 
 	public static SignatureRequest create(UUID idContract, String externalId, List<Signer> signers, String documentHash, LocalDateTime expiresAt) {
 		return new SignatureRequest(null, idContract, externalId, SignatureRequestStatus.PENDING, List.copyOf(signers),
-				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null);
+				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, null);
+	}
+
+	public static SignatureRequest createForLetter(UUID idContract, UUID idLetter, String externalId, List<Signer> signers, String documentHash, LocalDateTime expiresAt) {
+		return new SignatureRequest(null, idContract, externalId, SignatureRequestStatus.PENDING, List.copyOf(signers),
+				documentHash, null, null, null, null, expiresAt, LocalDateTime.now(), null, idLetter);
 	}
 
 	public boolean isPending() {

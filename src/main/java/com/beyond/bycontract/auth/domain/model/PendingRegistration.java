@@ -26,10 +26,12 @@ public class PendingRegistration {
     private LocalDateTime lastSentAt;
     private int attempts;
     private LocalDateTime createdAt;
+    private String termsVersion;
+    private LocalDateTime termsAcceptedAt;
 
     public static PendingRegistration create(
             String email, String firstName, String lastName,
-            String passwordHash, String otpHash, LocalDateTime now
+            String passwordHash, String otpHash, String termsVersion, LocalDateTime now
     ) {
         return new PendingRegistration(
                 null,
@@ -41,16 +43,20 @@ public class PendingRegistration {
                 now.plusMinutes(OTP_EXPIRATION_MINUTES),
                 now,
                 0,
-                null
+                null,
+                termsVersion,
+                now
         );
     }
 
     // Méthode métier : l'utilisateur relance une inscription avec le même email
-    public void restart(String firstName, String lastName, String passwordHash, String otpHash, LocalDateTime now) {
+    public void restart(String firstName, String lastName, String passwordHash, String otpHash, String termsVersion, LocalDateTime now) {
         this.firstName = firstName;
         this.lastName = lastName;
         this.passwordHash = passwordHash;
         this.otpHash = otpHash;
+        this.termsVersion = termsVersion;
+        this.termsAcceptedAt = now;
         this.expiresAt = now.plusMinutes(OTP_EXPIRATION_MINUTES);
         this.lastSentAt = now;
         this.attempts = 0;

@@ -39,6 +39,7 @@ public class JwtAuthentificationFilter extends OncePerRequestFilter {
 				"/api/v1/auth/register".equals(path) ||
 				path.equals("/api/v1/webhooks/stripe") ||
 				path.equals("/api/v1/webhooks/docuseal") ||
+				path.startsWith("/api/v1/calendar/") ||
 				path.startsWith("/swagger-ui/") ||
 				path.startsWith("/v3/api-docs/");
 	}

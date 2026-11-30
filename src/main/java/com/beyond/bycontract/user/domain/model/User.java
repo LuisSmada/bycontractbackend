@@ -30,6 +30,10 @@ public class User {
 	private String planName;
 	private Double planPrice;
 	private Long currentPeriodEnd;
+	private LocalDateTime termsAcceptedAt;
+	private String termsVersion;
+	private Boolean emailNotifications;
+	private String calendarTokenHash;
 
 	public User() {
 	}
@@ -53,20 +57,47 @@ public class User {
 				null,
 				null,
 				null,
+				null,
+				null,
+				null,
+				true,
 				null
 		);
 	}
 
-	public void updateUser(String newFirstName, String newLastName, String newEmail) {
-		if(!newFirstName.trim().isEmpty()) {
+	// Seul le hash du jeton du flux calendrier est conservé ; null = flux désactivé
+	public void setCalendarTokenHash(String hash) {
+		this.calendarTokenHash = hash;
+	}
+
+	// Preuve du consentement : date et version des CGU / de la politique de confidentialité acceptées
+	public void acceptTerms(String version, LocalDateTime acceptedAt) {
+		this.termsVersion = version;
+		this.termsAcceptedAt = acceptedAt;
+	}
+
+	public boolean hasAcceptedTerms(String currentVersion) {
+		return termsAcceptedAt != null && currentVersion != null && currentVersion.equals(termsVersion);
+	}
+
+	public void updateUser(String newFirstName, String newLastName, String newEmail, Boolean newEmailNotifications) {
+		if(newFirstName != null && !newFirstName.trim().isEmpty()) {
 			this.firstName = newFirstName;
 		}
-		if(!newLastName.trim().isEmpty()) {
+		if(newLastName != null && !newLastName.trim().isEmpty()) {
 			this.lastName = newLastName;
 		}
-		if(!newEmail.trim().isEmpty()) {
+		if(newEmail != null && !newEmail.trim().isEmpty()) {
 			this.email = newEmail;
 		}
+		if(newEmailNotifications != null) {
+			this.emailNotifications = newEmailNotifications;
+		}
+	}
+
+	// Les comptes existants (valeur nulle) reçoivent les emails tant qu'ils ne les ont pas désactivés
+	public boolean wantsEmailNotifications() {
+		return !Boolean.FALSE.equals(emailNotifications);
 	}
 
 	public void changePassword(String newPassword) {
@@ -165,14 +196,7 @@ public class User {
 
 	@Override
 	public String toString() {
-		return "User{" +
-				"id=" + id +
-				", firstName='" + firstName + '\'' +
-				", lastName='" + lastName + '\'' +
-				", email='" + email + '\'' +
-				", password='" + password + '\'' +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		// Jamais de données personnelles ni de hash de mot de passe dans les logs
+		return "User{id=" + id + '}';
 	}
 }

@@ -7,6 +7,7 @@ public record UserResponse(
         String lastName,
         String email,
         LocalDateTime createdAt,
-        LocalDateTime modifiedAt
+        LocalDateTime modifiedAt,
+        boolean emailNotifications
 ) {
 }

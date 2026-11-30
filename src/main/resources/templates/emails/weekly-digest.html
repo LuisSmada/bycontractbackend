@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+            margin: 0;
+            padding: 40px 20px;
+            color: #334155;
+        }
+        .container {
+            background-color: #ffffff;
+            max-width: 640px;
+            margin: 0 auto;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+        .brand-accent { height: 6px; background: linear-gradient(90deg, #4f46e5 0%, #818cf8 100%); }
+        .content-wrapper { padding: 40px; }
+        .logo-container { text-align: center; margin-bottom: 24px; }
+        .logo-container img { height: 60px; }
+        h1 { font-size: 22px; color: #0f172a; text-align: center; margin: 0 0 24px 0; }
+        h2 { font-size: 16px; color: #0f172a; margin: 28px 0 8px 0; }
+        p { font-size: 15px; line-height: 1.6; margin: 0 0 16px 0; }
+        .money {
+            background-color: #fef3c7;
+            border-left: 4px solid #f59e0b;
+            padding: 14px 16px;
+            border-radius: 0 8px 8px 0;
+            font-size: 15px;
+            color: #78350f;
+            margin: 20px 0;
+        }
+        table { width: 100%; border-collapse: collapse; }
+        td { padding: 10px 0; border-bottom: 1px solid #e2e8f0; font-size: 14px; vertical-align: top; }
+        .muted { color: #64748b; font-size: 13px; }
+        .late { color: #dc2626; font-weight: 600; }
+        .amount { text-align: right; white-space: nowrap; font-weight: 600; color: #0f172a; }
+        .btn-container { text-align: center; margin: 32px 0 8px 0; }
+        .btn {
+            display: inline-block; background-color: #4f46e5; color: #ffffff; padding: 14px 32px;
+            border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;
+        }
+        .footer {
+            background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 24px 40px;
+            text-align: center; font-size: 13px; color: #64748b;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="brand-accent"></div>
+    <div class="content-wrapper">
+        <div class="logo-container">
+            <img src="cid:logoImage" alt="BYCONTRACT Logo" />
+        </div>
+
+        <h1>Vos échéances de la semaine</h1>
+        <p>Bonjour <span th:text="${firstName}">Client</span>,</p>
+        <p>Voici les échéances qui demandent votre attention.</p>
+
+        <div class="money" th:if="${amountAtStake != null}">
+            <strong th:text="${amountAtStake}">12 000 €</strong> se reconduisent si vous n'agissez pas avant la fin du préavis.
+        </div>
+
+        <div th:if="${!overdue.isEmpty()}">
+            <h2>En retard</h2>
+            <table>
+                <tr th:each="line : ${overdue}">
+                    <td>
+                        <strong th:text="${line.title}">Titre</strong><br>
+                        <span class="muted" th:text="${line.partyName != null} ? ${line.contractName} + ' · ' + ${line.partyName} : ${line.contractName}">Contrat</span><br>
+                        <span class="late" th:text="${line.date} + ' · ' + ${line.when}">date</span>
+                    </td>
+                    <td class="amount" th:text="${line.amount}"></td>
+                </tr>
+            </table>
+        </div>
+
+        <div th:if="${!upcoming.isEmpty()}">
+            <h2>À venir dans les 30 jours</h2>
+            <table>
+                <tr th:each="line : ${upcoming}">
+                    <td>
+                        <strong th:text="${line.title}">Titre</strong><br>
+                        <span class="muted" th:text="${line.partyName != null} ? ${line.contractName} + ' · ' + ${line.partyName} : ${line.contractName}">Contrat</span><br>
+                        <span th:text="${line.date} + ' · ' + ${line.when}">date</span>
+                    </td>
+                    <td class="amount" th:text="${line.amount}"></td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="btn-container">
+            <a th:href="${frontEndUrl}" class="btn">Ouvrir BYCONTRACT</a>
+        </div>
+    </div>
+
+    <div class="footer">
+        Vous recevez ce récapitulatif chaque lundi. Vous pouvez le désactiver à tout moment dans les paramètres de votre compte.<br>
+        &copy; 2026 <strong>Groupe BEYOND</strong>. Tous droits réservés.
+    </div>
+</div>
+</body>
+</html>

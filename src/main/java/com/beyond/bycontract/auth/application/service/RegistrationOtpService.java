@@ -9,6 +9,7 @@ import com.beyond.bycontract.auth.domain.model.PendingRegistration;
 import com.beyond.bycontract.auth.domain.repository.PendingRegistrationRepository;
 import com.beyond.bycontract.auth.infrastructure.entity.PendingRegistrationEntity;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
+import com.beyond.bycontract.privacy.application.service.ConsentService;
 import com.beyond.bycontract.shared.security.JwtService;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
@@ -37,6 +38,7 @@ public class RegistrationOtpService {
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
     private final JwtService jwtService;
+    private final ConsentService consentService;
 
     // Nettoyage automatique toutes les nuits à 3h00
     @Scheduled(cron = "0 0 3 * * *")
@@ -70,6 +72,7 @@ public class RegistrationOtpService {
                             request.lastName().trim(),
                             passwordHash,
                             otpHash,
+                            consentService.currentTermsVersion(),
                             now
                     );
                     return existing;
@@ -80,6 +83,7 @@ public class RegistrationOtpService {
                         request.lastName().trim(),
                         passwordHash,
                         otpHash,
+                        consentService.currentTermsVersion(),
                         now
                 ));
 
@@ -123,9 +127,10 @@ public class RegistrationOtpService {
                 pending.getEmail(),
                 pending.getPasswordHash()
         );
+        // Le consentement a été donné à la demande d'inscription : on conserve sa date et sa version
+        user.acceptTerms(pending.getTermsVersion(), pending.getTermsAcceptedAt());
         User savedUser = userRepo.createUser(user);
-
-        pendingRepo.deleteByEmail(pending.getEmail());
+        consentService.recordAcceptance(savedUser.getId());
 
         List<SimpleGrantedAuthority> authorities = List.of(
                 new SimpleGrantedAuthority(savedUser.getRole().name())

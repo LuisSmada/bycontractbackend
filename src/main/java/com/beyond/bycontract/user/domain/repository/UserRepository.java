@@ -28,6 +28,8 @@ public interface UserRepository {
 
 	Optional<User> findByStripeIdCustomer(String idCustomer);
 
+	Optional<User> findByCalendarTokenHash(String calendarTokenHash);
+
 	List<User> findUsersInTrialEndingBetween(LocalDateTime start, LocalDateTime end);
 
 	List<User> findUsersWithExpiredTrials(LocalDateTime date);

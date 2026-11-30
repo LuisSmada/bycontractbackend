@@ -134,7 +134,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
-		log.warn("Violation d'intégrité des données", ex);
+		// Le détail SQL contient les valeurs en conflit (emails, SIRET...) : jamais au-dessus du niveau debug
+		log.warn("Violation d'intégrité des données ({})", ex.getMostSpecificCause().getClass().getSimpleName());
+		log.debug("Détail de la violation d'intégrité", ex);
 		return build(HttpStatus.CONFLICT, "Conflit", "L'opération viole une contrainte de données.");
 	}
 

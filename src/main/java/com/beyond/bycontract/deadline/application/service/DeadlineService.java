@@ -26,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -87,7 +88,48 @@ public class DeadlineService {
 				.map(deadline -> toResponses(List.of(deadline)).get(0))
 				.orElse(null);
 
-		return new DeadlineSummaryResponse(overdue, urgent, upcoming, open.size(), next);
+		DeadlineSummaryResponse.AmountAtStake amountAtStake = computeAmountAtStake(open, today);
+
+		return new DeadlineSummaryResponse(overdue, urgent, upcoming, open.size(), next, amountAtStake);
+	}
+
+	/**
+	 * L'argent qui se reconduit : la valeur du contrat, comptée une seule fois par contrat (reconduction et préavis du même
+	 * contrat désignent la même somme), au moment de sa première échéance de reconduction ou de préavis encore ouverte.
+	 */
+	private DeadlineSummaryResponse.AmountAtStake computeAmountAtStake(List<Deadline> open, LocalDate today) {
+		Map<UUID, LocalDate> firstDueByContract = new java.util.HashMap<>();
+		for (Deadline deadline : open) {
+			if (isMoneyBearing(deadline.getType())) {
+				firstDueByContract.merge(deadline.getContractId(), deadline.getDueDate(), (a, b) -> a.isBefore(b) ? a : b);
+			}
+		}
+		if (firstDueByContract.isEmpty()) {
+			return new DeadlineSummaryResponse.AmountAtStake(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+		}
+
+		BigDecimal overdue = BigDecimal.ZERO;
+		BigDecimal urgent = BigDecimal.ZERO;
+		BigDecimal upcoming = BigDecimal.ZERO;
+		BigDecimal total = BigDecimal.ZERO;
+		for (Contract contract : contractRepository.getContractsByIds(firstDueByContract.keySet())) {
+			if (contract.getValue() == null) {
+				continue;
+			}
+			total = total.add(contract.getValue());
+			switch (DeadlineUrgency.fromDaysLeft(ChronoUnit.DAYS.between(today, firstDueByContract.get(contract.getId())))) {
+				case OVERDUE -> overdue = overdue.add(contract.getValue());
+				case URGENT -> urgent = urgent.add(contract.getValue());
+				case UPCOMING -> upcoming = upcoming.add(contract.getValue());
+				case LATER -> {
+				}
+			}
+		}
+		return new DeadlineSummaryResponse.AmountAtStake(overdue, urgent, upcoming, total);
+	}
+
+	static boolean isMoneyBearing(DeadlineType type) {
+		return type == DeadlineType.RENEWAL || type == DeadlineType.NOTICE_PERIOD;
 	}
 
 	@Transactional(readOnly = true)
@@ -232,6 +274,8 @@ public class DeadlineService {
 					assignee == null ? null : new DeadlineResponse.AssigneeDto(assignee.getId(), assignee.getFirstName(), assignee.getLastName()),
 					daysLeft,
 					daysLeft == null ? null : DeadlineUrgency.fromDaysLeft(daysLeft),
+					contract != null ? contract.getValue() : null,
+					contract != null && deadline.isOpen() && isMoneyBearing(deadline.getType()) ? contract.getValue() : null,
 					deadline.getCreatedAt(),
 					deadline.getModifiedAt()
 			);

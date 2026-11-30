@@ -13,11 +13,20 @@ import java.util.UUID;
 
 public interface JpaSignatureRequestRepository extends JpaRepository<SignatureRequestEntity, UUID> {
 
-	Optional<SignatureRequestEntity> findFirstByIdContractAndStatus(UUID idContract, SignatureRequestStatus status);
+	// Les demandes de lettres (id_letter non nul) sont exclues : un contrat n'est concerné que par ses propres demandes
+	Optional<SignatureRequestEntity> findFirstByIdContractAndStatusAndIdLetterIsNull(UUID idContract, SignatureRequestStatus status);
 
-	Optional<SignatureRequestEntity> findFirstByIdContractOrderByCreatedAtDesc(UUID idContract);
+	Optional<SignatureRequestEntity> findFirstByIdContractAndIdLetterIsNullOrderByCreatedAtDesc(UUID idContract);
 
-	boolean existsByIdContractAndStatus(UUID idContract, SignatureRequestStatus status);
+	boolean existsByIdContractAndStatusAndIdLetterIsNull(UUID idContract, SignatureRequestStatus status);
+
+	Optional<SignatureRequestEntity> findFirstByIdLetterAndStatus(UUID idLetter, SignatureRequestStatus status);
+
+	Optional<SignatureRequestEntity> findFirstByIdLetterOrderByCreatedAtDesc(UUID idLetter);
+
+	boolean existsByIdLetterAndStatus(UUID idLetter, SignatureRequestStatus status);
+
+	void deleteByIdLetter(UUID idLetter);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT r FROM SignatureRequestEntity r WHERE r.externalId = :externalId")

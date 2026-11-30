@@ -128,6 +128,19 @@ class MultiTenantIsolationIntegrationTest {
 	}
 
 	@Test
+	void everyContractTypeCanBePersisted() {
+		UUID owner = insertUser("types@test.com");
+		UUID company = UUID.randomUUID();
+		jdbc.update("INSERT INTO companies (id, id_creator, name, created_at, modified_at) VALUES (?, ?, 'ACME', now(), now())", company, owner);
+		for (ContractType type : ContractType.values()) {
+			assertDoesNotThrow(() -> jdbc.update("""
+					INSERT INTO contracts (id, name, contract_type, contract_status, id_company, id_author, archived, version, created_at, modified_at)
+					VALUES (?, 'c', ?, 'DRAFT', ?, ?, false, 0, now(), now())
+					""", UUID.randomUUID(), type.name(), company, owner), type.name());
+		}
+	}
+
+	@Test
 	void contractCannotBeCreatedFromAnotherUsersTemplate() {
 		var template = templateService.createTemplate(new CreateTemplateCommand(
 				"NDA", userA, TemplateStatus.ACTIVE, new ObjectMapper().createObjectNode()));

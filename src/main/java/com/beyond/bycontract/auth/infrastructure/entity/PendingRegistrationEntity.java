@@ -47,6 +47,12 @@ public class PendingRegistrationEntity {
     @Column(name = "attempts", nullable = false)
     private int attempts;
 
+    @Column(name = "terms_version", length = 30)
+    private String termsVersion;
+
+    @Column(name = "terms_accepted_at")
+    private LocalDateTime termsAcceptedAt;
+
     @CreationTimestamp //To tell to hibernate to generate the date automatically
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

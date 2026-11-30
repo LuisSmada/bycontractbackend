@@ -71,6 +71,11 @@ public class JpaUserRepository implements UserRepository {
 	}
 
 	@Override
+	public Optional<User> findByCalendarTokenHash(String calendarTokenHash) {
+		return springDataUserRepository.findByCalendarTokenHash(calendarTokenHash).map(mapper::entityToDomain);
+	}
+
+	@Override
 	public List<User> findUsersInTrialEndingBetween(LocalDateTime start, LocalDateTime end) {
 		return springDataUserRepository.findByStripeSubscriptionStatusAndTrialEndDateBetween("trialing", start, end).stream().map(mapper::entityToDomain).toList();
 	}
