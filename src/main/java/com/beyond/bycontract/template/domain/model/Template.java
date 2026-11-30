@@ -46,14 +46,6 @@ public class Template {
 
 	@Override
 	public String toString() {
-		return "Template{" +
-				"id=" + id +
-				", name='" + name + '\'' +
-				", body='" + body + '\'' +
-				", variablesDefinition='" + variablesDefinition + '\'' +
-				", idAuthor=" + idAuthor +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		return "Template{id=" + id + '}';
 	}
 }

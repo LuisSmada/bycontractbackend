@@ -7,7 +7,8 @@ import java.util.UUID;
 public record UpdateUserRequest(
         String firstName,
         String lastName,
-        String email
+        String email,
+        Boolean emailNotifications
 ) {
     public UpdateUserCommand toCommand( UUID idUser, UUID idRequester) {
         return new UpdateUserCommand(
@@ -15,7 +16,8 @@ public record UpdateUserRequest(
                 idRequester,
                 this.firstName(),
                 this.lastName(),
-                this.email()
+                this.email(),
+                this.emailNotifications()
         );
     }
 }

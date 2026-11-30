@@ -79,20 +79,25 @@ public class UserEntity {
 	@Column(name="current_period_end")
 	private Long currentPeriodEnd;
 
+	@Column(name = "terms_accepted_at")
+	private LocalDateTime termsAcceptedAt;
+
+	@Column(name = "terms_version", length = 30)
+	private String termsVersion;
+
+	@Column(name = "email_notifications")
+	private Boolean emailNotifications;
+
+	@Column(name = "calendar_token_hash", length = 64, unique = true)
+	private String calendarTokenHash;
+
 	public UserEntity() {
 	}
 
 	@Override
 	public String toString() {
-		return "UserEntity{" +
-				"id=" + id +
-				", firstName='" + firstName + '\'' +
-				", lastName='" + lastName + '\'' +
-				", email='" + email + '\'' +
-				", password='" + password + '\'' +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		// Jamais de données personnelles ni de hash de mot de passe dans les logs
+		return "UserEntity{id=" + id + '}';
 	}
 
 }

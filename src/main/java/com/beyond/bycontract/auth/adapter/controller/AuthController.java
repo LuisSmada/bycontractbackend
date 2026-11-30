@@ -6,6 +6,8 @@ import com.beyond.bycontract.auth.application.dto.LoginRequestDto;
 import com.beyond.bycontract.auth.application.dto.RegisterRequestDto;
 import com.beyond.bycontract.auth.application.service.AuthService;
 import com.beyond.bycontract.auth.application.service.RegistrationOtpService;
+import com.beyond.bycontract.privacy.application.dto.ConsentStatusResponse;
+import com.beyond.bycontract.privacy.application.service.ConsentService;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import com.beyond.bycontract.user.infrastructure.entity.UserEntity;
 import jakarta.validation.Valid;
@@ -28,12 +30,14 @@ public class AuthController {
 
 	private final AuthService authService;
 	private final RegistrationOtpService registrationOtpService;
+	private final ConsentService consentService;
 	private final boolean cookieSecure;
 	private final String cookieSameSite;
 
 	public AuthController(
 			AuthService authService,
 			RegistrationOtpService registrationOtpService,
+			ConsentService consentService,
 			@Value("${application.cookie.secure}") boolean cookieSecure,
 			@Value("${application.cookie.same-site}") String cookieSameSite
 	) {
@@ -41,6 +45,7 @@ public class AuthController {
 		this.cookieSecure = cookieSecure;
 		this.cookieSameSite = cookieSameSite;
 		this.registrationOtpService = registrationOtpService;
+		this.consentService = consentService;
 	}
 
 	@PostMapping("/register")
@@ -74,13 +79,16 @@ public class AuthController {
 		// Ask at the spring boot wall who is authenticated
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 		CustomUserDetails currentUser = (CustomUserDetails) authentication.getPrincipal();
+		ConsentStatusResponse consent = consentService.status(currentUser.getId());
 
 		return ResponseEntity.ok(new GetCurrentUserResponse(
 				currentUser.getId(),
 				currentUser.getFirstName(),
 				currentUser.getLastName(),
 				currentUser.getUsername(),
-				currentUser.getAuthorities().iterator().next().getAuthority()
+				currentUser.getAuthorities().iterator().next().getAuthority(),
+				consent.upToDate(),
+				consent.currentTermsVersion()
 		));
 	}
 

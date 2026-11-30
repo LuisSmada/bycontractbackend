@@ -7,6 +7,8 @@ public record GetCurrentUserResponse(
         String firstName,
         String lastName,
         String email,
-        String role
+        String role,
+        boolean termsUpToDate,
+        String currentTermsVersion
 ) {
 }

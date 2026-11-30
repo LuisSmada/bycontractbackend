@@ -97,13 +97,6 @@ public class ContractContentEntity {
 
 	@Override
 	public String toString() {
-		return "ContractContentEntity{" +
-				"id=" + id +
-				", contract=" + contract +
-				", body='" + body + '\'' +
-				", plainText='" + plainText + '\'' +
-				", signedPdfKey='" + signedPdfKey + '\'' +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		return "ContractContentEntity{id=" + id + '}';
 	}
 }

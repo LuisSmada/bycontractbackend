@@ -1,5 +1,7 @@
 package com.beyond.bycontract.user.application.service;
 
+import com.beyond.bycontract.privacy.domain.model.PrivacyAuditAction;
+import com.beyond.bycontract.privacy.domain.repository.PrivacyAuditLogRepository;
 import com.beyond.bycontract.shared.exception.ExternalServiceException;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
 import com.beyond.bycontract.user.domain.event.UserDeletedEvent;
@@ -37,6 +39,8 @@ class UserDeletionTest {
 	private PaymentGateway paymentGateway;
 	@Mock
 	private ApplicationEventPublisher eventPublisher;
+	@Mock
+	private PrivacyAuditLogRepository auditLog;
 	@InjectMocks
 	private UserService service;
 
@@ -56,6 +60,7 @@ class UserDeletionTest {
 		order.verify(paymentGateway).cancelSubscriptionNow("sub_1");
 		order.verify(purger).purge(ID, "a@b.c");
 		order.verify(userRepository).deleteUserById(ID);
+		verify(auditLog).record(ID, PrivacyAuditAction.ACCOUNT_DELETED);
 
 		ArgumentCaptor<UserDeletedEvent> event = ArgumentCaptor.forClass(UserDeletedEvent.class);
 		verify(eventPublisher).publishEvent(event.capture());

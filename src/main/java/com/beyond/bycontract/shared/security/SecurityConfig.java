@@ -11,6 +11,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -27,10 +28,12 @@ public class SecurityConfig {
 	@Value("${application.cors.allowed-origins}")
 	private String allowedOrigins;
 	private JwtAuthentificationFilter jwtAuthentificationFilter;
+	private final AuthRateLimitFilter authRateLimitFilter;
 
-	public SecurityConfig(AuthenticationProvider authenticationProvider, JwtAuthentificationFilter jwtAuthentificationFilter) {
+	public SecurityConfig(AuthenticationProvider authenticationProvider, JwtAuthentificationFilter jwtAuthentificationFilter, AuthRateLimitFilter authRateLimitFilter) {
 		this.authenticationProvider = authenticationProvider;
 		this.jwtAuthentificationFilter = jwtAuthentificationFilter;
+		this.authRateLimitFilter = authRateLimitFilter;
 	}
 
 	//Configuration of the routes and the filter
@@ -44,6 +47,7 @@ public class SecurityConfig {
 						.requestMatchers("/api/v1/auth/**").permitAll() //Public routes (login, register)
 						.requestMatchers("/api/v1/webhooks/stripe").permitAll()
 						.requestMatchers("/api/v1/webhooks/docuseal").permitAll() // authentifié par signature HMAC
+						.requestMatchers("/api/v1/calendar/**").permitAll() // flux iCalendar : authentifié par le jeton secret de l'URL
 						.requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 						.anyRequest().authenticated() //any other requests need a token
 				)
@@ -51,8 +55,11 @@ public class SecurityConfig {
 						.sessionCreationPolicy(SessionCreationPolicy.STATELESS) //API save anything in memory
 				)
 				.authenticationProvider(authenticationProvider)
+				// Les en-têtes par défaut (nosniff, X-Frame-Options, no-cache, HSTS en HTTPS) restent actifs ; on ajoute la politique de referrer
+				.headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
 				//Place the jwtFilter before Spring filter
-				.addFilterBefore(jwtAuthentificationFilter, UsernamePasswordAuthenticationFilter.class);
+				.addFilterBefore(jwtAuthentificationFilter, UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(authRateLimitFilter, JwtAuthentificationFilter.class);
 
 		return http.build();
 	}

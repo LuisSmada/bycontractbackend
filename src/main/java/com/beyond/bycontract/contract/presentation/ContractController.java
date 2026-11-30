@@ -2,6 +2,8 @@ package com.beyond.bycontract.contract.presentation;
 
 import com.beyond.bycontract.company.application.dto.UpdateCompanyCommand;
 import com.beyond.bycontract.contract.application.dto.ContractResponse;
+import com.beyond.bycontract.contract.application.dto.ContractTypeResponse;
+import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.beyond.bycontract.contract.application.dto.FindContractResponse;
 import com.beyond.bycontract.contract.application.dto.UpdateContractCommand;
 import com.beyond.bycontract.contract.application.service.ContractService;
@@ -25,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,6 +47,11 @@ public class ContractController {
 	@ResponseStatus(HttpStatus.CREATED)
 	public ContractResponse create(@Valid @RequestBody CreateContractRequest request, @AuthenticationPrincipal CustomUserDetails currentUser) throws Exception {
 		return service.create(request.toCommand(currentUser.getId()));
+	}
+
+	@GetMapping("/types")
+	public List<ContractTypeResponse> getContractTypes() {
+		return Arrays.stream(ContractType.values()).map(ContractTypeResponse::from).toList();
 	}
 
 	@GetMapping("/all-contracts")

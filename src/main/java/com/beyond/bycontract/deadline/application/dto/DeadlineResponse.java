@@ -9,6 +9,7 @@ import com.beyond.bycontract.deadline.domain.model.DeadlineUrgency;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 public record DeadlineResponse(
 		UUID id,
@@ -27,6 +28,10 @@ public record DeadlineResponse(
 		// Null si l'échéance n'est pas ouverte
 		Long daysLeft,
 		DeadlineUrgency urgency,
+		// Valeur du contrat (en euros), null si non renseignée
+		BigDecimal contractValue,
+		// Argent qui se reconduit si l'utilisateur n'agit pas : valeur du contrat pour une reconduction ou un préavis ouvert, sinon null
+		BigDecimal amountAtStake,
 		LocalDateTime createdAt,
 		LocalDateTime modifiedAt
 ) {

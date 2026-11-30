@@ -5,12 +5,22 @@ public class RegisterRequestDto {
 	private String lastName;
 	private String email;
 	private String password;
+	private Boolean acceptTerms;
 
-	public RegisterRequestDto(String firstName, String lastName, String email, String password) {
+	public RegisterRequestDto(String firstName, String lastName, String email, String password, Boolean acceptTerms) {
 		this.firstName = firstName;
 		this.lastName = lastName;
 		this.email = email;
 		this.password = password;
+		this.acceptTerms = acceptTerms;
+	}
+
+	public Boolean getAcceptTerms() {
+		return acceptTerms;
+	}
+
+	public void setAcceptTerms(Boolean acceptTerms) {
+		this.acceptTerms = acceptTerms;
 	}
 
 	public String getFirstName() {

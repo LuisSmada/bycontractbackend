@@ -1,6 +1,8 @@
 package com.beyond.bycontract.contract.presentation.dto;
 
+import com.beyond.bycontract.contract.application.dto.ContractTypeResponse;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
+import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -83,6 +85,22 @@ class ContractRequestsJsonTest {
 
 		UpdateContractRequest status = MAPPER.readValue("{ \"status\": \"IN_REVIEW\" }", UpdateContractRequest.class);
 		assertEquals(ContractStatus.IN_REVIEW, status.status());
+	}
+
+	@Test
+	void everyContractTypeIsAcceptedByCreateAndPatchAndHasACatalogEntry() throws Exception {
+		for (ContractType type : ContractType.values()) {
+			CreateContractRequest create = MAPPER.readValue(createBody("\"1\"").replace("\"SERVICE\"", "\"" + type.name() + "\""), CreateContractRequest.class);
+			assertEquals(type, create.contractType());
+
+			UpdateContractRequest patch = MAPPER.readValue("{ \"contractType\": \"" + type.name() + "\" }", UpdateContractRequest.class);
+			assertEquals(type, patch.contractType());
+
+			ContractTypeResponse entry = ContractTypeResponse.from(type);
+			assertFalse(entry.label().isBlank());
+			assertNotNull(entry.category());
+		}
+		assertThrows(Exception.class, () -> MAPPER.readValue(createBody("\"1\"").replace("\"SERVICE\"", "\"UNKNOWN\""), CreateContractRequest.class));
 	}
 
 	@Test

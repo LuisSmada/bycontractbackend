@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Error;
+import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
@@ -47,7 +48,8 @@ public class S3StorageService {
             String extension = ".pdf";
             String fileKey= "contracts/" + idContract + "/signed_" + System.currentTimeMillis() + extension;
 
-            PutObjectRequest putObjectRequest = PutObjectRequest.builder().bucket(bucketName).key(fileKey).contentType("application/pdf").build();
+            PutObjectRequest putObjectRequest = PutObjectRequest.builder().bucket(bucketName).key(fileKey).contentType("application/pdf")
+                    .serverSideEncryption(ServerSideEncryption.AES256).build();
 
             // Upload direct depuis le flux (InputStream) pour ne pas saturer la RAM
             s3Client.putObject(putObjectRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
@@ -118,6 +120,7 @@ public class S3StorageService {
                 .bucket(bucketName)
                 .key(key)
                 .contentType(contentType)
+                .serverSideEncryption(ServerSideEncryption.AES256)
                 .build();
 
         s3Client.putObject(putObjectRequest, RequestBody.fromBytes(content));

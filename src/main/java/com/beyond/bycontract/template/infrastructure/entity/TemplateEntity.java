@@ -62,14 +62,6 @@ public class TemplateEntity {
 
 	@Override
 	public String toString() {
-		return "TemplateEntity{" +
-				"id=" + id +
-				", name='" + name + '\'' +
-				", body='" + body + '\'' +
-				", variablesDefinition='" + variablesDefinition + '\'' +
-				", user=" + user +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		return "TemplateEntity{id=" + id + '}';
 	}
 }

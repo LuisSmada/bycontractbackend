@@ -9,6 +9,8 @@ import com.beyond.bycontract.company.domain.repository.ParticularStakeholderRepo
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.letter.domain.model.Letter;
+import com.beyond.bycontract.letter.domain.repository.LetterRepository;
 import com.beyond.bycontract.media.domain.model.Media;
 import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
@@ -62,6 +64,7 @@ public class SignatureService {
 
 	private final SignatureRequestRepository requestRepository;
 	private final ContractRepository contractRepository;
+	private final LetterRepository letterRepository;
 	private final UserRepository userRepository;
 	private final CompanyRepository companyRepository;
 	private final ParticularStakeholderRepository particularStakeholderRepository;
@@ -74,6 +77,7 @@ public class SignatureService {
 	public SignatureService(
 			SignatureRequestRepository requestRepository,
 			ContractRepository contractRepository,
+			LetterRepository letterRepository,
 			UserRepository userRepository,
 			CompanyRepository companyRepository,
 			ParticularStakeholderRepository particularStakeholderRepository,
@@ -85,6 +89,7 @@ public class SignatureService {
 	) {
 		this.requestRepository = requestRepository;
 		this.contractRepository = contractRepository;
+		this.letterRepository = letterRepository;
 		this.userRepository = userRepository;
 		this.companyRepository = companyRepository;
 		this.particularStakeholderRepository = particularStakeholderRepository;
@@ -180,6 +185,88 @@ public class SignatureService {
 			requestRepository.save(request);
 			TransactionUtils.afterCommit(() -> cancelQuietly(request.getExternalId()));
 		});
+	}
+
+	/**
+	 * Envoie une lettre en signature. L'utilisateur signe toujours en premier ; des cosignataires peuvent s'ajouter.
+	 * Le contrat n'est pas modifié : seule la lettre passe en AWAITING_SIGNATURE.
+	 */
+	@Transactional
+	public void sendLetterForSignature(UUID idLetter, UUID idRequester, List<SignerCommand> extraSigners) {
+		Letter letter = letterRepository.findById(idLetter).orElseThrow(() -> new ResourceNotFoundException("Lettre introuvable : " + idLetter));
+		AuthorizationUtils.verifyOwnership(letter.getOwnerId(), idRequester);
+		letter.assertEditable();
+
+		if (requestRepository.existsPendingByLetterId(idLetter)) {
+			throw new ConflictException("Une demande de signature est déjà en cours pour cette lettre.");
+		}
+		if (letter.getBody() == null && (letter.getPlainText() == null || letter.getPlainText().isBlank())) {
+			throw new IllegalArgumentException("La lettre est vide : rédigez-la avant de l'envoyer en signature.");
+		}
+
+		User author = userRepository.getUserById(letter.getOwnerId()).orElseThrow(() -> new UserNotFoundException(letter.getOwnerId()));
+
+		List<SignerCommand> signerCommands = new ArrayList<>();
+		signerCommands.add(new SignerCommand(author.getFirstName() + " " + author.getLastName(), author.getEmail()));
+		if (extraSigners != null) {
+			signerCommands.addAll(extraSigners);
+		}
+		List<SignerInput> signerInputs = toSignerInputs(signerCommands);
+
+		String html = renderer.render(letter.getTitle(), letter.getBody(), letter.getPlainText(), signerInputs, imageResolver(letter.getOwnerId()));
+		String documentHash = sha256Hex(html.getBytes(StandardCharsets.UTF_8));
+
+		Instant expireAt = Instant.now().plusSeconds(expireDays * 86_400L);
+		String authorName = clean(author.getFirstName() + " " + author.getLastName());
+		String title = clean(letter.getTitle());
+
+		CreatedSubmission created = gateway.createSubmission(new SignatureGateway.CreateSubmissionCommand(
+				letter.getTitle(),
+				html,
+				renderer.footer(letter.getTitle()),
+				signerInputs,
+				author.getEmail(),
+				author.getEmail(),
+				"Signature demandée : " + title,
+				"Bonjour,\n\n" + authorName + " vous invite à signer le document « " + title + " ».\n\n"
+						+ "Pour le consulter et le signer : {{submitter.link}}\n\nCordialement,\nBYCONTRACT",
+				expireAt,
+				Map.of("letterId", idLetter.toString(), "contractId", letter.getContractId().toString())
+		));
+
+		TransactionUtils.afterRollback(() -> cancelQuietly(created.externalId()));
+
+		requestRepository.save(SignatureRequest.createForLetter(
+				letter.getContractId(),
+				idLetter,
+				created.externalId(),
+				toSigners(signerInputs, created.signers()),
+				documentHash,
+				LocalDateTime.ofInstant(expireAt, ZoneId.systemDefault())
+		));
+
+		letter.markAwaitingSignature(LocalDateTime.now());
+		letterRepository.save(letter);
+	}
+
+	@Transactional(readOnly = true)
+	public java.util.Optional<SignatureRequestResponse> getLatestLetterRequest(UUID idLetter) {
+		return requestRepository.findLatestByLetterId(idLetter).map(this::toResponse);
+	}
+
+	/** Annule la demande en cours d'une lettre (archivée chez DocuSeal après la transaction). */
+	public void cancelPendingLetterRequest(UUID idLetter) {
+		requestRepository.findPendingByLetterId(idLetter).ifPresent(request -> {
+			request.cancel();
+			requestRepository.save(request);
+			TransactionUtils.afterCommit(() -> cancelQuietly(request.getExternalId()));
+		});
+	}
+
+	/** Suppression d'une lettre : on annule ce qui est en cours chez DocuSeal puis on supprime ses demandes. */
+	public void deleteRequestsOfLetter(UUID idLetter) {
+		cancelPendingLetterRequest(idLetter);
+		requestRepository.deleteByLetterId(idLetter);
 	}
 
 	public boolean hasPendingRequest(UUID idContract) {

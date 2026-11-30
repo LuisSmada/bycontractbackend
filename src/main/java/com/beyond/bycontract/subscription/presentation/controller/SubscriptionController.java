@@ -26,7 +26,6 @@ public class SubscriptionController {
 
     @PostMapping("/checkout")
     public ResponseEntity<?> createCheckout(@RequestBody CheckoutRequest request, @AuthenticationPrincipal CustomUserDetails currentUser) {
-        System.out.println("🟢 REQUÊTE FRONTEND REÇUE ! User: " + (currentUser != null ? currentUser.getUsername() : "ANONYME"));
         // En production, le priceId (ex: price_1M...) peut être stocké en base ou dans les properties
         String checkoutUrl = subscriptionService.createCheckoutSession(
                 currentUser.getId(),

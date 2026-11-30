@@ -20,6 +20,8 @@ public interface SpringDataUserRepository extends JpaRepository<UserEntity, UUID
 
 	Optional<UserEntity> findByStripeIdCustomer(String stripeIdCustomer);
 
+	Optional<UserEntity> findByCalendarTokenHash(String calendarTokenHash);
+
 	List<UserEntity> findByStripeSubscriptionStatusAndTrialEndDateBetween(String status, LocalDateTime startOfDay, LocalDateTime endOfDay);
 
 	List<UserEntity> findByStripeSubscriptionStatusAndTrialEndDateBefore(String status, LocalDateTime date);
@@ -36,7 +38,7 @@ public interface SpringDataUserRepository extends JpaRepository<UserEntity, UUID
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT u FROM UserEntity u WHERE u.stripeIdSubscription = :stripeIdsubscription")
-	Optional<UserEntity> findByStripeIdSubscriptionForUpdate(@Param("subId") String stripeIdSubscription);
+	Optional<UserEntity> findByStripeIdSubscriptionForUpdate(@Param("stripeIdsubscription") String stripeIdSubscription);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT u FROM UserEntity u WHERE u.id = :id")

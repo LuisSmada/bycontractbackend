@@ -7,6 +7,7 @@ public record UpdateUserCommand(
         UUID idRequester,
         String firstName,
         String lastName,
-        String email
+        String email,
+        Boolean emailNotifications
 ) {
 }

@@ -1,5 +1,7 @@
 package com.beyond.bycontract.email.domain.repository;
 
+import com.beyond.bycontract.email.domain.model.WeeklyDigest;
+
 public interface EmailRepository {
     void sendPasswordResetEmail(String email, String resetUrl);
     void sendTrialEndingEmail(String toEmail, String firstName, String frontEndUrl);
@@ -8,4 +10,6 @@ public interface EmailRepository {
     void sendTrialExpiredEmail(String toEmail, String firstName, String frontEndUrl);
 
     void sendOtpEmail(String to, String firstName, String otpCode);
+
+    void sendWeeklyDigestEmail(String toEmail, String firstName, WeeklyDigest digest, String frontEndUrl);
 }

@@ -129,13 +129,6 @@ public class CompanyEntity {
 
 	@Override
 	public String toString() {
-		return "CompanyEntity{" +
-				"id=" + id +
-				", name='" + name + '\'' +
-				", siret='" + siret + '\'' +
-				", address='" + address + '\'' +
-				", createdAt=" + createdAt +
-				", modifiedAt=" + modifiedAt +
-				'}';
+		return "CompanyEntity{id=" + id + '}';
 	}
 }
