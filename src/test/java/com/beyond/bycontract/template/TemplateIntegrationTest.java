@@ -98,7 +98,7 @@ class TemplateIntegrationTest {
 	void aSuperAdminTemplateIsSharedButHiddenUntilPublished() throws Exception {
 		TemplateResponse created = create(superAdmin, "Pack agence — NDA", null, ContractType.NDA, null);
 
-		assertTrue(created.shared());
+		assertEquals(TemplateScope.GLOBAL, created.scope());
 		assertEquals(TemplateStatus.DRAFT, created.status());
 		assertTrue(created.editable());
 		// Brouillon : invisible et inaccessible pour les autres
@@ -109,7 +109,7 @@ class TemplateIntegrationTest {
 
 		List<TemplateResponse> visible = templateService.getAllTemplates(user, null, null);
 		assertEquals(1, visible.size());
-		assertTrue(visible.get(0).shared());
+		assertEquals(TemplateScope.GLOBAL, visible.get(0).scope());
 		assertFalse(visible.get(0).editable());
 		FindTemplateResponse detail = templateService.findTemplateById(created.id(), user);
 		assertFalse(detail.editable());
@@ -158,8 +158,8 @@ class TemplateIntegrationTest {
 		TemplateResponse mine = create(user, "Mon modèle", TemplateStatus.ACTIVE, null, null);
 		TemplateResponse adminOwn = create(admin, "Modèle admin", TemplateStatus.ACTIVE, null, null);
 
-		assertFalse(mine.shared());
-		assertFalse(adminOwn.shared());
+		assertEquals(TemplateScope.USER, mine.scope());
+		assertEquals(TemplateScope.USER, adminOwn.scope());
 		assertTrue(templateService.getAllTemplates(superAdmin, null, null).isEmpty());
 		assertEquals(List.of("Mon modèle"), templateService.getAllTemplates(user, null, null).stream().map(TemplateResponse::name).toList());
 		assertThrows(AccessDeniedException.class, () -> templateService.findTemplateById(mine.id(), admin));
@@ -171,8 +171,8 @@ class TemplateIntegrationTest {
 		create(superAdmin, "Modèle officiel", TemplateStatus.ACTIVE, null, null);
 
 		assertEquals(2, templateService.getAllTemplates(user, TemplateScope.ALL, null).size());
-		assertEquals(List.of("Mon modèle"), templateService.getAllTemplates(user, TemplateScope.MINE, null).stream().map(TemplateResponse::name).toList());
-		assertEquals(List.of("Modèle officiel"), templateService.getAllTemplates(user, TemplateScope.SHARED, null).stream().map(TemplateResponse::name).toList());
+		assertEquals(List.of("Mon modèle"), templateService.getAllTemplates(user, TemplateScope.USER, null).stream().map(TemplateResponse::name).toList());
+		assertEquals(List.of("Modèle officiel"), templateService.getAllTemplates(user, TemplateScope.GLOBAL, null).stream().map(TemplateResponse::name).toList());
 		assertEquals(null, templateService.getAllTemplates(user, null, null).stream().filter(t -> t.name().equals("Mon modèle")).findFirst().orElseThrow().contractType());
 	}
 
@@ -357,14 +357,37 @@ class TemplateIntegrationTest {
 	// ---------- Suppression ----------
 
 	@Test
-	void aTemplateUsedByContractsCannotBeDeletedButCanBeArchived() throws Exception {
+	void deletingATemplateKeepsItsContractsAndJustDetachesThem() throws Exception {
 		UUID company = insertCompany(user);
-		TemplateResponse shared = create(superAdmin, "Officiel", TemplateStatus.ACTIVE, ContractType.SERVICE, null);
-		contractService.create(contract(user, company, shared.id()));
+		TemplateResponse global = create(superAdmin, "Officiel", TemplateStatus.ACTIVE, ContractType.SERVICE, null);
+		var created = contractService.create(contract(user, company, global.id()));
+		entityManager.flush();
+		assertEquals(global.id(), jdbc.queryForObject("SELECT id_template FROM contracts WHERE id = ?", UUID.class, created.id()));
+
+		templateService.deleteTemplateById(global.id(), superAdmin);
 		entityManager.flush();
 
-		ConflictException error = assertThrows(ConflictException.class, () -> templateService.deleteTemplateById(shared.id(), superAdmin));
-		assertTrue(error.getMessage().contains("1 contrat"));
-		assertEquals(TemplateStatus.ARCHIVED, templateService.updateTemplateById(update(shared.id(), superAdmin, TemplateStatus.ARCHIVED, null)).status());
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM contracts WHERE id = ?", Integer.class, created.id()));
+		assertNull(jdbc.queryForObject("SELECT id_template FROM contracts WHERE id = ?", UUID.class, created.id()));
+		assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM templates WHERE id = ?", Integer.class, global.id()));
+	}
+
+	@Test
+	void superAdminsSeeEveryGlobalTemplateWhateverItsStatusWhileOthersOnlySeePublishedOnes() throws Exception {
+		TemplateResponse draft = create(superAdmin, "Brouillon", TemplateStatus.DRAFT, null, null);
+		TemplateResponse archived = create(superAdmin, "Archivé", TemplateStatus.ARCHIVED, null, null);
+		create(superAdmin, "Publié", TemplateStatus.ACTIVE, null, null);
+		create(user, "Privé", TemplateStatus.DRAFT, null, null);
+
+		assertEquals(List.of("Archivé", "Brouillon", "Publié"),
+				templateService.getAllTemplates(otherSuperAdmin, TemplateScope.GLOBAL, null).stream().map(TemplateResponse::name).toList());
+		assertEquals(List.of("Publié"), templateService.getAllTemplates(user, TemplateScope.GLOBAL, null).stream().map(TemplateResponse::name).toList());
+		assertEquals(List.of("Publié"), templateService.getAllTemplates(admin, TemplateScope.GLOBAL, null).stream().map(TemplateResponse::name).toList());
+
+		// Un SUPER_ADMIN peut ouvrir et gérer le brouillon d'un autre SUPER_ADMIN, mais jamais un modèle privé d'un utilisateur
+		assertEquals("Brouillon", templateService.findTemplateById(draft.id(), otherSuperAdmin).name());
+		assertEquals("Archivé", templateService.findTemplateById(archived.id(), otherSuperAdmin).name());
+		assertTrue(templateService.getAllTemplates(otherSuperAdmin, TemplateScope.USER, null).isEmpty());
+		assertEquals(List.of("Privé", "Publié"), templateService.getAllTemplates(user, TemplateScope.ALL, null).stream().map(TemplateResponse::name).toList());
 	}
 }

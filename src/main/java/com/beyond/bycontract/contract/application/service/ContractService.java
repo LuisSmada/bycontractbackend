@@ -95,7 +95,7 @@ public class ContractService {
 			Template template = templateRepository.findTemplateById(command.idTemplate())
 					.orElseThrow(() -> new TemplateNotFoundException(command.idTemplate()));
 			// Ses propres modèles, ou un modèle partagé publié par BYCONTRACT
-			if (!template.isUsableBy(author.getId())) {
+			if (!template.isUsableBy(author.getId(), author.getRole() == com.beyond.bycontract.user.domain.model.UserRole.SUPER_ADMIN)) {
 				throw new org.springframework.security.access.AccessDeniedException("Vous n'êtes pas autorisé à utiliser ce modèle.");
 			}
 		}

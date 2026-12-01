@@ -27,13 +27,13 @@ public class TemplateRepositoryAdapter implements TemplateRepository {
 	}
 
 	@Override
-	public List<Template> getVisibleTemplates(UUID idUser) {
-		return repository.findVisible(idUser, TemplateStatus.ACTIVE).stream().map(mapper::entityToDomain).toList();
+	public List<Template> getVisibleTemplates(UUID idUser, boolean allGlobal) {
+		return repository.findVisible(idUser, allGlobal, TemplateStatus.ACTIVE).stream().map(mapper::entityToDomain).toList();
 	}
 
 	@Override
-	public long countContractsUsing(UUID idTemplate) {
-		return repository.countContractsUsing(idTemplate);
+	public void detachFromContracts(UUID idTemplate) {
+		repository.detachFromContracts(idTemplate);
 	}
 
 	@Override
