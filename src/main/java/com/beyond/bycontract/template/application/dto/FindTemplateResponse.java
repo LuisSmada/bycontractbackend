@@ -1,6 +1,7 @@
 package com.beyond.bycontract.template.application.dto;
 
 import com.beyond.bycontract.contract.domain.model.ContractType;
+import com.beyond.bycontract.template.domain.model.TemplateScope;
 import com.beyond.bycontract.template.domain.model.TemplateStatus;
 import com.beyond.bycontract.template.domain.model.TemplateVariable;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,7 +16,8 @@ public record FindTemplateResponse(
 		AuthorDto author,
 		TemplateStatus status,
 		ContractType contractType,
-		boolean shared,
+		// USER : modèle personnel. GLOBAL : modèle d'un SUPER_ADMIN, visible de tous une fois publié, non modifiable par les autres
+		TemplateScope scope,
 		boolean editable,
 		JsonNode body,
 		// Ancien champ libre : utiliser variables

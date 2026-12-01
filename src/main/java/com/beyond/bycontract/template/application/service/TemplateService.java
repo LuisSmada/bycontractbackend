@@ -1,7 +1,6 @@
 package com.beyond.bycontract.template.application.service;
 
 import com.beyond.bycontract.contract.domain.model.ContractType;
-import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.template.application.dto.CreateTemplateCommand;
 import com.beyond.bycontract.template.application.dto.FindTemplateResponse;
 import com.beyond.bycontract.template.application.dto.TemplateResponse;
@@ -68,11 +67,12 @@ public class TemplateService {
 		boolean superAdmin = isSuperAdmin(requester);
 		TemplateScope effectiveScope = scope == null ? TemplateScope.ALL : scope;
 
-		List<Template> templates = repository.getVisibleTemplates(idRequester).stream()
+		// Un SUPER_ADMIN voit tous les modèles globaux, y compris brouillons et archivés ; les autres seulement les publiés
+		List<Template> templates = repository.getVisibleTemplates(idRequester, superAdmin).stream()
 				.filter(template -> switch (effectiveScope) {
 					case ALL -> true;
-					case MINE -> template.getIdAuthor().equals(idRequester);
-					case SHARED -> template.isShared();
+					case USER -> !template.isShared();
+					case GLOBAL -> template.isShared();
 				})
 				// Un modèle sans type convient à tous les contrats
 				.filter(template -> contractType == null || template.getContractType() == null || template.getContractType() == contractType)
@@ -89,9 +89,7 @@ public class TemplateService {
 	@Transactional(readOnly = true)
 	public FindTemplateResponse findTemplateById(UUID id, UUID idRequester) {
 		Template template = load(id);
-		if (!template.isUsableBy(idRequester)) {
-			throw new AccessDeniedException("Vous n'êtes pas autorisé à consulter ce modèle.");
-		}
+		assertReadable(template, idRequester);
 		return toFindResponse(template, idRequester);
 	}
 
@@ -109,10 +107,8 @@ public class TemplateService {
 	public void deleteTemplateById(UUID idTemplate, UUID idRequester) {
 		loadManageable(idTemplate, idRequester);
 
-		long used = repository.countContractsUsing(idTemplate);
-		if (used > 0) {
-			throw new ConflictException("Ce modèle est utilisé par " + used + " contrat(s) : archivez-le (statut ARCHIVED) plutôt que de le supprimer.");
-		}
+		// Les contrats déjà créés à partir du modèle sont conservés ; ils perdent seulement leur référence (idTemplate = null)
+		repository.detachFromContracts(idTemplate);
 		repository.deleteTemplateById(idTemplate);
 	}
 
@@ -121,9 +117,7 @@ public class TemplateService {
 	@Transactional(readOnly = true)
 	public TemplateVariablesResponse getVariables(UUID idTemplate, UUID idRequester) {
 		Template template = load(idTemplate);
-		if (!template.isUsableBy(idRequester)) {
-			throw new AccessDeniedException("Vous n'êtes pas autorisé à consulter ce modèle.");
-		}
+		assertReadable(template, idRequester);
 		return variablesResponse(template);
 	}
 
@@ -209,6 +203,16 @@ public class TemplateService {
 		return template;
 	}
 
+	private void assertReadable(Template template, UUID idRequester) {
+		if (!template.isUsableBy(idRequester, isSuperAdmin(loadUser(idRequester)))) {
+			throw new AccessDeniedException("Vous n'êtes pas autorisé à consulter ce modèle.");
+		}
+	}
+
+	private static TemplateScope scopeOf(Template template) {
+		return template.isShared() ? TemplateScope.GLOBAL : TemplateScope.USER;
+	}
+
 	private User loadUser(UUID id) {
 		return userRepository.getUserById(id).orElseThrow(() -> new UserNotFoundException(id));
 	}
@@ -236,7 +240,7 @@ public class TemplateService {
 				new TemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
 				template.getStatus(),
 				template.getContractType(),
-				template.isShared(),
+				scopeOf(template),
 				template.isManageableBy(idRequester, requesterIsSuperAdmin),
 				template.getVariables().size(),
 				template.getCreatedAt(),
@@ -254,7 +258,7 @@ public class TemplateService {
 				new FindTemplateResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
 				template.getStatus(),
 				template.getContractType(),
-				template.isShared(),
+				scopeOf(template),
 				template.isManageableBy(idRequester, isSuperAdmin(requester)),
 				template.getBody(),
 				template.getVariablesDefinition(),

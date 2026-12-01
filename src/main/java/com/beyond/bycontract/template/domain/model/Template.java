@@ -76,9 +76,9 @@ public class Template {
 		return variables == null ? List.of() : variables;
 	}
 
-	// Un modèle partagé n'est utilisable par les autres utilisateurs que lorsqu'il est publié (ACTIVE)
-	public boolean isUsableBy(UUID idUser) {
-		return idAuthor != null && idAuthor.equals(idUser) || (shared && status == TemplateStatus.ACTIVE);
+	// Un modèle global n'est utilisable par les autres utilisateurs que lorsqu'il est publié (ACTIVE) ; les SUPER_ADMIN voient tous les modèles globaux
+	public boolean isUsableBy(UUID idUser, boolean superAdmin) {
+		return idAuthor != null && idAuthor.equals(idUser) || (shared && (status == TemplateStatus.ACTIVE || superAdmin));
 	}
 
 	// L'auteur, ou n'importe quel SUPER_ADMIN pour un modèle partagé

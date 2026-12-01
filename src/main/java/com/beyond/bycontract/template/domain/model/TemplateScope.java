@@ -1,11 +1,12 @@
 package com.beyond.bycontract.template.domain.model;
 
-/** Filtre de la liste des modèles. */
+/**
+ * Origine d'un modèle (champ « scope » des réponses : USER ou GLOBAL) et filtre de la liste (ALL, USER ou GLOBAL).
+ * USER : modèle personnel. GLOBAL : modèle fourni par un SUPER_ADMIN, visible de tous une fois publié, non modifiable par les autres.
+ */
 public enum TemplateScope {
-	// Les miens et les modèles partagés publiés
+	// Filtre seulement : les miens et les modèles globaux visibles
 	ALL,
-	// Seulement ceux que j'ai créés
-	MINE,
-	// Seulement les modèles fournis par BYCONTRACT
-	SHARED
+	USER,
+	GLOBAL
 }
