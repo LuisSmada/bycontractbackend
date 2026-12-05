@@ -106,7 +106,7 @@ public class SignatureService {
 	}
 
 	/**
-	 * Fige le document, l'envoie à DocuSeal et passe le contrat en AWAITING_SIGNATURE.
+	 * Fige le document et l'envoie à DocuSeal. Le contrat doit déjà être en AWAITING_SIGNATURE (« Prêt à signer »).
 	 * Sans signataires fournis, le cocontractant du contrat (contact principal de l'entreprise ou particulier) signe.
 	 */
 	@Transactional
@@ -115,7 +115,7 @@ public class SignatureService {
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
 
 		// Vérifie le statut avant tout appel externe
-		contract.requestSignature();
+		contract.assertCanRequestSignature();
 
 		if (requestRepository.existsPendingByContractId(idContract)) {
 			throw new ConflictException("Une demande de signature est déjà en cours pour ce contrat.");
@@ -167,8 +167,6 @@ public class SignatureService {
 				LocalDateTime.ofInstant(expireAt, ZoneId.systemDefault())
 		);
 		SignatureRequest saved = requestRepository.save(request);
-
-		contractRepository.updateContract(contract);
 
 		return toResponse(saved);
 	}

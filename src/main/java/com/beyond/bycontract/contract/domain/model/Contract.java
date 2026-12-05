@@ -240,19 +240,17 @@ public class Contract {
 		}
 	}
 
-	// Envoi en signature : le contrat passe (ou reste) en attente de signature
-	public void requestSignature() {
+	// Envoi en signature : seule une version finale (« Prêt à signer ») peut être envoyée
+	public void assertCanRequestSignature() {
 		if (archived) {
 			throw new ContractStateException("Un contrat archivé ne peut pas être envoyé en signature.");
 		}
-		if (contractStatus != ContractStatus.DRAFT
-				&& contractStatus != ContractStatus.IN_REVIEW
-				&& contractStatus != ContractStatus.AWAITING_SIGNATURE) {
+		if (contractStatus == ContractStatus.DRAFT) {
+			throw new ContractStateException("Enregistrez d'abord le contrat comme version finale (Prêt à signer) avant de l'envoyer en signature.");
+		}
+		if (contractStatus != ContractStatus.AWAITING_SIGNATURE) {
 			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être envoyé en signature.");
 		}
-
-		this.contractStatus = ContractStatus.AWAITING_SIGNATURE;
-		this.modifiedAt = LocalDateTime.now();
 	}
 
 	// Ne peut pas être dans le futur : on ne signe pas "demain"
