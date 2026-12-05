@@ -16,7 +16,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "letters", indexes = {
 		@Index(name = "idx_letters_contract", columnList = "contract_id"),
-		@Index(name = "idx_letters_owner", columnList = "owner_id")
+		@Index(name = "idx_letters_owner", columnList = "owner_id"),
+		@Index(name = "idx_letters_deadline", columnList = "deadline_id")
 })
 @Getter
 @Setter
@@ -29,6 +30,9 @@ public class LetterEntity {
 
 	@Column(name = "contract_id", nullable = false)
 	private UUID contractId;
+
+	@Column(name = "deadline_id")
+	private UUID deadlineId;
 
 	@Column(name = "owner_id", nullable = false)
 	private UUID ownerId;

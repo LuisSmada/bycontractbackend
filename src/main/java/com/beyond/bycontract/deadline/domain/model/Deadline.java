@@ -28,6 +28,8 @@ public class Deadline {
 	private LocalDateTime completedAt;
 	// Null si la clôture est automatique
 	private UUID completedBy;
+	// Null tant que l'échéance est ouverte
+	private DeadlineOutcome outcome;
 	private String completionNote;
 	private UUID assigneeId;
 	private LocalDateTime createdAt;
@@ -38,7 +40,7 @@ public class Deadline {
 			throw new IllegalArgumentException("Une échéance système ne peut pas être de type CUSTOM.");
 		}
 		return new Deadline(null, contractId, ownerId, cut(title), type, DeadlineSource.SYSTEM, dueDate, null,
-				DeadlineStatus.OPEN, null, null, null, ownerId, now, now);
+				DeadlineStatus.OPEN, null, null, null, null, ownerId, now, now);
 	}
 
 	public static Deadline custom(UUID contractId, UUID ownerId, String title, LocalDate dueDate, LocalDate reminderDate, LocalDate today, LocalDateTime now) {
@@ -46,7 +48,7 @@ public class Deadline {
 		validateDueDate(dueDate, today);
 		validateReminder(reminderDate, dueDate);
 		return new Deadline(null, contractId, ownerId, cleanTitle, DeadlineType.CUSTOM, DeadlineSource.USER, dueDate, reminderDate,
-				DeadlineStatus.OPEN, null, null, null, ownerId, now, now);
+				DeadlineStatus.OPEN, null, null, null, null, ownerId, now, now);
 	}
 
 	public boolean isOpen() {
@@ -55,6 +57,11 @@ public class Deadline {
 
 	public boolean isSystem() {
 		return source == DeadlineSource.SYSTEM;
+	}
+
+	// Clôturée par un utilisateur : seule une clôture manuelle peut être modifiée ou rouverte
+	public boolean isClosedManually() {
+		return !isOpen() && completedBy != null;
 	}
 
 	// Mise à jour par la synchronisation avec le contrat
@@ -72,7 +79,7 @@ public class Deadline {
 			throw new ConflictException("Seules les échéances ouvertes sont modifiables.");
 		}
 		if (isSystem() && (newTitle != null || newDueDate != null)) {
-			throw new ConflictException("Cette échéance est générée par le contrat : seuls le rappel et le responsable sont modifiables.");
+			throw new IllegalArgumentException("Cette échéance est générée par le contrat : seuls le rappel et le responsable sont modifiables.");
 		}
 
 		String cleanTitle = newTitle != null ? validTitle(newTitle) : this.title;
@@ -92,32 +99,55 @@ public class Deadline {
 		this.modifiedAt = now;
 	}
 
-	public void complete(UUID by, String note, LocalDateTime now) {
+	/**
+	 * Clôture par l'utilisateur (by non null) avec un résultat obligatoire parmi ceux autorisés pour DONE. Clôture par le
+	 * système (by null) : reconduction tacite, sans autre résultat possible.
+	 */
+	public void complete(UUID by, DeadlineOutcome newOutcome, String note, LocalDateTime now) {
 		if (status == DeadlineStatus.DONE) {
 			return;
 		}
 		if (status == DeadlineStatus.DISMISSED) {
-			throw new ConflictException("Cette échéance a été clôturée automatiquement : elle ne peut pas être traitée.");
+			throw new ConflictException("Cette échéance a été clôturée : elle ne peut pas être traitée.");
 		}
-		if (note != null && note.length() > MAX_NOTE_LENGTH) {
-			throw new IllegalArgumentException("La note ne doit pas dépasser " + MAX_NOTE_LENGTH + " caractères.");
-		}
-
-		this.status = DeadlineStatus.DONE;
-		this.completedAt = now;
-		this.completedBy = by;
-		this.completionNote = note == null || note.isBlank() ? null : note.trim();
-		this.modifiedAt = now;
+		closeAs(DeadlineStatus.DONE, by, by == null ? DeadlineOutcome.AUTO_RENEWED : newOutcome, note, now);
 	}
 
-	// Clôture automatique : contrat expiré, résilié, archivé ou reconduit
-	public void dismiss(LocalDateTime now) {
+	// Sans objet, à l'initiative de l'utilisateur
+	public void dismissByUser(UUID by, DeadlineOutcome newOutcome, String note, LocalDateTime now) {
+		if (by == null) {
+			throw new IllegalArgumentException("Une clôture par l'utilisateur doit indiquer son auteur.");
+		}
+		if (!isOpen()) {
+			throw new ConflictException("Seules les échéances ouvertes peuvent être écartées.");
+		}
+		closeAs(DeadlineStatus.DISMISSED, by, newOutcome, note, now);
+	}
+
+	// Clôture automatique : contrat expiré, résilié, archivé, ou échéance qui ne correspond plus au contrat
+	public void dismiss(DeadlineOutcome systemOutcome, LocalDateTime now) {
 		if (!isOpen()) {
 			return;
 		}
 		this.status = DeadlineStatus.DISMISSED;
+		this.outcome = systemOutcome;
 		this.completedAt = now;
 		this.completedBy = null;
+		this.modifiedAt = now;
+	}
+
+	/** Corrige le résultat ou la note d'une clôture manuelle, sans changer qui l'a faite ni quand. */
+	public void amendClosure(DeadlineOutcome newOutcome, String note, LocalDateTime now) {
+		if (!isClosedManually()) {
+			throw new ConflictException("Cette échéance a été clôturée automatiquement : sa clôture est définitive.");
+		}
+		DeadlineOutcome finalOutcome = newOutcome != null ? newOutcome : this.outcome;
+		validateUserOutcome(status, finalOutcome);
+		validateNote(note);
+		this.outcome = finalOutcome;
+		if (note != null) {
+			this.completionNote = note.isBlank() ? null : note.trim();
+		}
 		this.modifiedAt = now;
 	}
 
@@ -125,15 +155,45 @@ public class Deadline {
 		if (status == DeadlineStatus.OPEN) {
 			return;
 		}
-		if (status == DeadlineStatus.DISMISSED) {
+		if (!isClosedManually()) {
 			throw new ConflictException("Une échéance clôturée automatiquement ne peut pas être rouverte.");
 		}
 
 		this.status = DeadlineStatus.OPEN;
 		this.completedAt = null;
 		this.completedBy = null;
+		this.outcome = null;
 		this.completionNote = null;
 		this.modifiedAt = now;
+	}
+
+	private void closeAs(DeadlineStatus closedStatus, UUID by, DeadlineOutcome newOutcome, String note, LocalDateTime now) {
+		if (by != null) {
+			validateUserOutcome(closedStatus, newOutcome);
+		}
+		validateNote(note);
+
+		this.status = closedStatus;
+		this.outcome = newOutcome;
+		this.completedAt = now;
+		this.completedBy = by;
+		this.completionNote = note == null || note.isBlank() ? null : note.trim();
+		this.modifiedAt = now;
+	}
+
+	private static void validateUserOutcome(DeadlineStatus closedStatus, DeadlineOutcome outcome) {
+		if (outcome == null) {
+			throw new IllegalArgumentException("Le résultat (outcome) est obligatoire pour clôturer une échéance.");
+		}
+		if (!outcome.isAllowedForUser(closedStatus)) {
+			throw new IllegalArgumentException("Le résultat " + outcome + " n'est pas autorisé pour une échéance " + closedStatus + ".");
+		}
+	}
+
+	private static void validateNote(String note) {
+		if (note != null && note.length() > MAX_NOTE_LENGTH) {
+			throw new IllegalArgumentException("La note ne doit pas dépasser " + MAX_NOTE_LENGTH + " caractères.");
+		}
 	}
 
 	private static String validTitle(String title) {

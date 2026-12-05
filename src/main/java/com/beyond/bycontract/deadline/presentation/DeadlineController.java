@@ -6,6 +6,7 @@ import com.beyond.bycontract.deadline.application.service.DeadlineService;
 import com.beyond.bycontract.deadline.application.service.DeadlineService.DeadlineInput;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
+import com.beyond.bycontract.deadline.domain.model.DeadlineUrgency;
 import com.beyond.bycontract.deadline.presentation.dto.CompleteDeadlineRequest;
 import com.beyond.bycontract.deadline.presentation.dto.CreateDeadlineRequest;
 import com.beyond.bycontract.deadline.presentation.dto.UpdateDeadlineRequest;
@@ -18,7 +19,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -28,17 +32,36 @@ public class DeadlineController {
 
 	private final DeadlineService service;
 
-	// status : liste séparée par des virgules (défaut OPEN)
+	// status : liste séparée par des virgules, ou ALL pour tous (défaut OPEN)
 	@GetMapping("/deadlines")
 	public List<DeadlineResponse> list(
-			@RequestParam(required = false) List<DeadlineStatus> status,
+			@RequestParam(required = false) List<String> status,
 			@RequestParam(required = false) DeadlineType type,
+			@RequestParam(required = false) DeadlineUrgency urgency,
 			@RequestParam(required = false) UUID contractId,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
 			@AuthenticationPrincipal CustomUserDetails currentUser
 	) {
-		return service.list(currentUser.getId(), status, type, contractId, from, to);
+		return service.list(currentUser.getId(), parseStatuses(status), type, urgency, contractId, from, to);
+	}
+
+	private static Set<DeadlineStatus> parseStatuses(List<String> raw) {
+		if (raw == null || raw.isEmpty()) {
+			return null;
+		}
+		Set<DeadlineStatus> statuses = EnumSet.noneOf(DeadlineStatus.class);
+		for (String value : raw) {
+			if ("ALL".equalsIgnoreCase(value.trim())) {
+				return EnumSet.allOf(DeadlineStatus.class);
+			}
+			try {
+				statuses.add(DeadlineStatus.valueOf(value.trim().toUpperCase(Locale.ROOT)));
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException("Statut inconnu : " + value + " (OPEN, DONE, DISMISSED ou ALL).");
+			}
+		}
+		return statuses;
 	}
 
 	@GetMapping("/deadlines/summary")
@@ -69,7 +92,8 @@ public class DeadlineController {
 			@AuthenticationPrincipal CustomUserDetails currentUser
 	) {
 		return service.update(id, currentUser.getId(),
-				new DeadlineInput(request.title(), request.dueDate(), request.reminderDate(), request.assigneeId()));
+				new DeadlineInput(request.title(), request.dueDate(), request.reminderDate(), request.assigneeId(),
+						request.status(), request.outcome(), request.outcomeNote()));
 	}
 
 	@PostMapping("/deadlines/{id}/complete")
@@ -78,7 +102,7 @@ public class DeadlineController {
 			@Valid @RequestBody(required = false) CompleteDeadlineRequest request,
 			@AuthenticationPrincipal CustomUserDetails currentUser
 	) {
-		return service.complete(id, currentUser.getId(), request == null ? null : request.note());
+		return service.complete(id, currentUser.getId(), request == null ? null : request.outcome(), request == null ? null : request.note());
 	}
 
 	@PostMapping("/deadlines/{id}/reopen")

@@ -4,6 +4,7 @@ import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
+import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +48,7 @@ public class DeadlineSyncService {
 				|| contract.getContractStatus() == ContractStatus.EXPIRED
 				|| contract.getContractStatus() == ContractStatus.TERMINATED;
 		if (finished) {
-			dismiss(openSystem, now);
+			dismiss(openSystem, DeadlineOutcome.CONTRACT_ENDED, now);
 			return;
 		}
 
@@ -84,7 +85,7 @@ public class DeadlineSyncService {
 		}
 
 		// Échéance ouverte qui ne correspond plus au contrat (ex : préavis supprimé)
-		dismiss(openSystem.stream().filter(d -> !expected.containsKey(d.getType())).toList(), now);
+		dismiss(openSystem.stream().filter(d -> !expected.containsKey(d.getType())).toList(), DeadlineOutcome.NOT_APPLICABLE, now);
 	}
 
 	/**
@@ -96,7 +97,7 @@ public class DeadlineSyncService {
 		LocalDateTime now = LocalDateTime.now(clock);
 		for (Deadline deadline : deadlineRepository.findOpenSystemByContractId(contractId)) {
 			if (deadline.getType() == DeadlineType.RENEWAL || deadline.getType() == DeadlineType.NOTICE_PERIOD) {
-				deadline.complete(null, null, now);
+				deadline.complete(null, null, null, now);
 				deadlineRepository.save(deadline);
 			}
 		}
@@ -108,9 +109,9 @@ public class DeadlineSyncService {
 		deadlineRepository.deleteByContractId(contractId);
 	}
 
-	private void dismiss(List<Deadline> deadlines, LocalDateTime now) {
+	private void dismiss(List<Deadline> deadlines, DeadlineOutcome outcome, LocalDateTime now) {
 		for (Deadline deadline : deadlines) {
-			deadline.dismiss(now);
+			deadline.dismiss(outcome, now);
 			deadlineRepository.save(deadline);
 		}
 	}

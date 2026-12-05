@@ -3,6 +3,7 @@ package com.beyond.bycontract.amendment.infrastructure.repository;
 import com.beyond.bycontract.amendment.domain.model.AmendmentStatus;
 import com.beyond.bycontract.amendment.infrastructure.entity.AmendmentEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -33,4 +34,10 @@ public interface JpaAmendmentRepository extends JpaRepository<AmendmentEntity, U
 	List<Object[]> findOpenIds(@Param("ids") Collection<UUID> ids, @Param("status") AmendmentStatus status);
 
 	void deleteByContractId(UUID contractId);
+
+	List<AmendmentEntity> findByDeadlineIdInOrderByCreatedAtDesc(Collection<UUID> deadlineIds);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("UPDATE AmendmentEntity a SET a.deadlineId = NULL WHERE a.deadlineId = :deadlineId")
+	void detachFromDeadline(@Param("deadlineId") UUID deadlineId);
 }

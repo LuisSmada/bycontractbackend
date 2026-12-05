@@ -20,6 +20,8 @@ public class Amendment {
 
 	private UUID id;
 	private UUID contractId;
+	// Échéance à laquelle cet avenant répond ; null s'il n'est lié à aucune
+	private UUID deadlineId;
 	private UUID ownerId;
 	// Numéro d'ordre dans le contrat : 1, 2, 3...
 	private int number;
@@ -41,9 +43,9 @@ public class Amendment {
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
 
-	public static Amendment create(UUID contractId, UUID ownerId, int number, String title, String summary, LocalDate effectiveDate,
+	public static Amendment create(UUID contractId, UUID deadlineId, UUID ownerId, int number, String title, String summary, LocalDate effectiveDate,
 								   ContractTerms changes, JsonNode body, String plainText, LocalDateTime now) {
-		return new Amendment(null, contractId, ownerId, number, title, AmendmentStatus.DRAFT, summary, effectiveDate, changes,
+		return new Amendment(null, contractId, deadlineId, ownerId, number, title, AmendmentStatus.DRAFT, summary, effectiveDate, changes,
 				body, plainText, null, null, null, null, now, now);
 	}
 

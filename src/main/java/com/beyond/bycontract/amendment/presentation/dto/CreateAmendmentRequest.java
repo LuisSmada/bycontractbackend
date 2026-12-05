@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * Tous les champs sont facultatifs, mais il faut au moins une modification (expirationDate, value, noticePeriodDays,
@@ -23,9 +24,11 @@ public record CreateAmendmentRequest(
 		@DecimalMin("0") BigDecimal value,
 		@Min(0) Integer noticePeriodDays,
 		Boolean autoRenew,
-		@Min(1) Integer renewalPeriodMonths
+		@Min(1) Integer renewalPeriodMonths,
+		// Échéance (ouverte, de ce contrat) à laquelle l'avenant répond
+		UUID deadlineId
 ) {
 	public AmendmentInput toInput() {
-		return new AmendmentInput(title, summary, effectiveDate, new ContractTerms(expirationDate, value, noticePeriodDays, autoRenew, renewalPeriodMonths));
+		return new AmendmentInput(title, summary, effectiveDate, new ContractTerms(expirationDate, value, noticePeriodDays, autoRenew, renewalPeriodMonths), deadlineId);
 	}
 }

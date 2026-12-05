@@ -12,6 +12,7 @@ import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineLinkService;
 import com.beyond.bycontract.letter.infrastructure.pdf.LetterPdfRenderer;
 import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
@@ -49,12 +50,17 @@ public class AmendmentService {
 	public static final String DISCLAIMER = "Modèle d'avenant fourni à titre indicatif : faites-le relire par un juriste et vérifiez les conditions de modification "
 			+ "prévues dans votre contrat (forme, signataires, délais) avant de le signer. Il ne constitue pas un conseil juridique.";
 
-	// Modifications demandées ; null = inchangé. effectiveDate null = à la signature.
-	public record AmendmentInput(String title, String summary, LocalDate effectiveDate, ContractTerms changes) {}
+	// Modifications demandées ; null = inchangé. effectiveDate null = à la signature. deadlineId : échéance à laquelle l'avenant répond (création seulement).
+	public record AmendmentInput(String title, String summary, LocalDate effectiveDate, ContractTerms changes, UUID deadlineId) {
+		public AmendmentInput(String title, String summary, LocalDate effectiveDate, ContractTerms changes) {
+			this(title, summary, effectiveDate, changes, null);
+		}
+	}
 
 	public record AmendmentPdf(byte[] content, String filename) {}
 
 	private final AmendmentRepository amendmentRepository;
+	private final DeadlineLinkService deadlineLinkService;
 	private final ContractRepository contractRepository;
 	private final UserRepository userRepository;
 	private final ContractCounterpartyResolver counterpartyResolver;
@@ -69,6 +75,7 @@ public class AmendmentService {
 	public AmendmentResponse create(UUID contractId, UUID idRequester, AmendmentInput input) {
 		Contract contract = loadOwnedContract(contractId, idRequester);
 		contract.assertAmendable();
+		UUID deadlineId = deadlineLinkService.validate(input.deadlineId(), contractId, idRequester);
 
 		amendmentRepository.findOpenByContractId(contractId).ifPresent(open -> {
 			throw new ConflictException("L'avenant n°" + open.getNumber() + " est déjà en cours : terminez-le ou supprimez-le avant d'en créer un autre.");
@@ -84,7 +91,7 @@ public class AmendmentService {
 		int number = amendmentRepository.nextNumber(contractId);
 		AmendmentGenerator.Result text = generate(contract, idRequester, number, input.summary(), input.effectiveDate(), changes);
 
-		Amendment amendment = Amendment.create(contractId, idRequester, number,
+		Amendment amendment = Amendment.create(contractId, deadlineId, idRequester, number,
 				input.title() != null && !input.title().isBlank() ? input.title().trim() : text.title(),
 				hasSummary ? input.summary().trim() : null, input.effectiveDate(), changes, text.body(), text.plainText(), LocalDateTime.now(clock));
 		return toResponse(amendmentRepository.save(amendment), contract);
@@ -276,6 +283,7 @@ public class AmendmentService {
 		return new AmendmentResponse(
 				amendment.getId(),
 				amendment.getContractId(),
+				amendment.getDeadlineId(),
 				contract.getName(),
 				amendment.getNumber(),
 				amendment.getStatus(),

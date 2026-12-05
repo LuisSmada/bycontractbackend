@@ -18,6 +18,8 @@ public class Letter {
 
 	private UUID id;
 	private UUID contractId;
+	// Échéance à laquelle cette lettre répond ; null si elle n'est liée à aucune
+	private UUID deadlineId;
 	private UUID ownerId;
 	private LetterKind kind;
 	private String title;
@@ -34,9 +36,9 @@ public class Letter {
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
 
-	public static Letter create(UUID contractId, UUID ownerId, LetterKind kind, String title, JsonNode body, String plainText,
+	public static Letter create(UUID contractId, UUID deadlineId, UUID ownerId, LetterKind kind, String title, JsonNode body, String plainText,
 								LocalDate letterDate, LocalDate noticeDeadline, LocalDate endDate, LocalDateTime now) {
-		return new Letter(null, contractId, ownerId, kind, title, body, plainText, letterDate, noticeDeadline, endDate,
+		return new Letter(null, contractId, deadlineId, ownerId, kind, title, body, plainText, letterDate, noticeDeadline, endDate,
 				LetterStatus.DRAFT, null, now, now);
 	}
 

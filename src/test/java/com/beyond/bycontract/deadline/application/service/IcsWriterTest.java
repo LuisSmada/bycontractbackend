@@ -6,6 +6,7 @@ import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.deadline.domain.model.DeadlineUrgency;
+import com.beyond.bycontract.deadline.domain.model.DeadlineWorkflowState;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -24,7 +25,8 @@ class IcsWriterTest {
 	private DeadlineResponse deadline(String title, LocalDate due, LocalDate reminder, BigDecimal amount) {
 		return new DeadlineResponse(UUID.fromString("11111111-1111-1111-1111-111111111111"), UUID.randomUUID(), "Contrat ACME", ContractStatus.ACTIVE,
 				new DeadlineResponse.PartyDto("COMPANY", UUID.randomUUID(), "ACME SAS"), title, DeadlineType.RENEWAL, DeadlineSource.SYSTEM,
-				due, reminder, DeadlineStatus.OPEN, null, null, 14L, DeadlineUrgency.URGENT, amount, amount, null, null);
+				due, reminder, DeadlineStatus.OPEN, null, null, null, null, DeadlineWorkflowState.TO_HANDLE, null, null, null, 14L,
+				DeadlineUrgency.URGENT, amount, amount, null, null);
 	}
 
 	@Test
