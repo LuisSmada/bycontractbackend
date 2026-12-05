@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,7 +66,11 @@ class DeadlineApiIntegrationTest {
 		jdbc.update("INSERT INTO contract_contents (id_contract, body, plain_text, modified_at) VALUES (?, '{}'::jsonb, 't', now())", contract);
 		syncService.syncForContract(contract);
 
-		cookie = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+		cookie = mvc.perform(post("/api/v1/auth/login").with(request -> {
+							// Le limiteur de tentatives est par adresse IP et partagé entre les tests : une adresse distincte par test
+							request.setRemoteAddr("10.2." + ThreadLocalRandom.current().nextInt(256) + "." + ThreadLocalRandom.current().nextInt(256));
+							return request;
+						}).contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of("email", "api@test.com", "password", "motdepasse1"))))
 				.andExpect(status().isOk()).andReturn().getResponse().getCookie("jwt");
 		assertNotNull(cookie);

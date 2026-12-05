@@ -91,6 +91,12 @@ public class UserEntity {
 	@Column(name = "calendar_token_hash", length = 64, unique = true)
 	private String calendarTokenHash;
 
+	@Column(name = "weekly_digest")
+	private Boolean weeklyDigest;
+
+	@Column(name = "reminder_offsets", length = 60)
+	private String reminderOffsets;
+
 	public UserEntity() {
 	}
 

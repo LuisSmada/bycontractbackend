@@ -190,7 +190,7 @@ class EngagementIntegrationTest {
 
 		assertEquals(1, sent);
 		ArgumentCaptor<WeeklyDigest> digest = ArgumentCaptor.forClass(WeeklyDigest.class);
-		verify(emailRepository).sendWeeklyDigestEmail(eq("owner@test.com"), eq("Adam"), digest.capture(), anyString());
+		verify(emailRepository).sendWeeklyDigestEmail(eq("owner@test.com"), eq("Adam"), digest.capture(), anyString(), anyString());
 		assertEquals(1, digest.getValue().overdue().size());
 		assertEquals(-9, digest.getValue().overdue().get(0).daysLeft());
 		// Contrat A : préavis (dans 11 jours) et reconduction (dans 21 jours)
@@ -199,7 +199,7 @@ class EngagementIntegrationTest {
 		assertEquals("ACME SAS", digest.getValue().upcoming().get(0).partyName());
 		// 12 000 + 5 000, sans compter deux fois le contrat A, ni le contrat lointain
 		assertEquals(0, new BigDecimal("17000").compareTo(digest.getValue().amountAtStake()));
-		verify(emailRepository, never()).sendWeeklyDigestEmail(eq("other@test.com"), anyString(), any(), anyString());
+		verify(emailRepository, never()).sendWeeklyDigestEmail(eq("other@test.com"), anyString(), any(), anyString(), anyString());
 	}
 
 	@Test

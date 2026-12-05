@@ -1,5 +1,6 @@
 package com.beyond.bycontract.email.domain.repository;
 
+import com.beyond.bycontract.email.domain.model.DeadlineReminder;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 
 public interface EmailRepository {
@@ -11,5 +12,8 @@ public interface EmailRepository {
 
     void sendOtpEmail(String to, String firstName, String otpCode);
 
-    void sendWeeklyDigestEmail(String toEmail, String firstName, WeeklyDigest digest, String frontEndUrl);
+    // Les e-mails récurrents portent un lien de désinscription (et les en-têtes List-Unsubscribe)
+    void sendWeeklyDigestEmail(String toEmail, String firstName, WeeklyDigest digest, String frontEndUrl, String unsubscribeUrl);
+
+    void sendDeadlineReminderEmail(String toEmail, String firstName, DeadlineReminder reminder, String unsubscribeUrl);
 }

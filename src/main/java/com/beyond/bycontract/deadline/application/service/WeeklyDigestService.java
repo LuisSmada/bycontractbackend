@@ -3,6 +3,7 @@ package com.beyond.bycontract.deadline.application.service;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
 import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
+import com.beyond.bycontract.email.application.service.UnsubscribeService;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import com.beyond.bycontract.user.domain.model.User;
@@ -39,6 +40,7 @@ public class WeeklyDigestService {
 	private final DeadlineService deadlineService;
 	private final UserRepository userRepository;
 	private final EmailRepository emailRepository;
+	private final UnsubscribeService unsubscribeService;
 	private final String frontendUrl;
 	private final TransactionTemplate transaction;
 
@@ -47,6 +49,7 @@ public class WeeklyDigestService {
 			DeadlineService deadlineService,
 			UserRepository userRepository,
 			EmailRepository emailRepository,
+			UnsubscribeService unsubscribeService,
 			@Value("${application.cors.allowed-origins}") String frontendUrl,
 			PlatformTransactionManager transactionManager
 	) {
@@ -54,6 +57,7 @@ public class WeeklyDigestService {
 		this.deadlineService = deadlineService;
 		this.userRepository = userRepository;
 		this.emailRepository = emailRepository;
+		this.unsubscribeService = unsubscribeService;
 		this.frontendUrl = frontendUrl;
 		this.transaction = new TransactionTemplate(transactionManager);
 		this.transaction.setReadOnly(true);
@@ -74,11 +78,11 @@ public class WeeklyDigestService {
 		int sent = 0;
 		for (Map.Entry<UUID, List<DeadlineResponse>> entry : byOwner.entrySet()) {
 			User user = users == null ? null : users.get(entry.getKey());
-			if (user == null || !user.wantsEmailNotifications()) {
+			if (user == null || !user.wantsEmailNotifications() || !user.wantsWeeklyDigest()) {
 				continue;
 			}
 			try {
-				emailRepository.sendWeeklyDigestEmail(user.getEmail(), user.getFirstName(), toDigest(entry.getValue()), frontendUrl);
+				emailRepository.sendWeeklyDigestEmail(user.getEmail(), user.getFirstName(), toDigest(entry.getValue()), frontendUrl, unsubscribeService.urlFor(user.getId()));
 				sent++;
 			} catch (RuntimeException e) {
 				// Un envoi en échec ne doit pas empêcher les autres utilisateurs de recevoir leur récapitulatif

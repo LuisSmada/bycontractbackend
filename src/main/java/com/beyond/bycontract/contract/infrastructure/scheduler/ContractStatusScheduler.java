@@ -4,6 +4,7 @@ import com.beyond.bycontract.amendment.application.service.AmendmentApplier;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.infrastructure.entity.ContractEntity;
 import com.beyond.bycontract.contract.infrastructure.repository.JpaContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineEmailReminderService;
 import com.beyond.bycontract.deadline.application.service.DeadlineReminderService;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ public class ContractStatusScheduler {
     private final JpaContractRepository jpaContractRepository;
     private final DeadlineSyncService deadlineSyncService;
     private final DeadlineReminderService deadlineReminderService;
+    private final DeadlineEmailReminderService deadlineEmailReminderService;
     private final AmendmentApplier amendmentApplier;
     private final Clock clock;
     private final TransactionTemplate transaction;
@@ -38,6 +40,7 @@ public class ContractStatusScheduler {
             JpaContractRepository jpaContractRepository,
             DeadlineSyncService deadlineSyncService,
             DeadlineReminderService deadlineReminderService,
+            DeadlineEmailReminderService deadlineEmailReminderService,
             AmendmentApplier amendmentApplier,
             Clock clock,
             PlatformTransactionManager transactionManager
@@ -45,6 +48,7 @@ public class ContractStatusScheduler {
         this.jpaContractRepository = jpaContractRepository;
         this.deadlineSyncService = deadlineSyncService;
         this.deadlineReminderService = deadlineReminderService;
+        this.deadlineEmailReminderService = deadlineEmailReminderService;
         this.amendmentApplier = amendmentApplier;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -53,7 +57,14 @@ public class ContractStatusScheduler {
     @Scheduled(cron = "0 0 7 * * *", zone = "Europe/Paris")
     @SchedulerLock(name = "contractDailyJob", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     public void runDaily() {
-        runFor(LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        runFor(today);
+        // Après toute la mise à jour des contrats, pour ne jamais rappeler une échéance qui vient d'être close ou décalée
+        try {
+            deadlineEmailReminderService.sendReminders(today);
+        } catch (RuntimeException e) {
+            log.error("Rappels par e-mail impossibles", e);
+        }
     }
 
     public void runFor(LocalDate today) {

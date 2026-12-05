@@ -48,6 +48,7 @@ public class SecurityConfig {
 						.requestMatchers("/api/v1/webhooks/stripe").permitAll()
 						.requestMatchers("/api/v1/webhooks/docuseal").permitAll() // authentifié par signature HMAC
 						.requestMatchers("/api/v1/calendar/**").permitAll() // flux iCalendar : authentifié par le jeton secret de l'URL
+						.requestMatchers("/api/v1/email/unsubscribe").permitAll() // lien de désinscription des e-mails : authentifié par sa signature
 						.requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 						.anyRequest().authenticated() //any other requests need a token
 				)
