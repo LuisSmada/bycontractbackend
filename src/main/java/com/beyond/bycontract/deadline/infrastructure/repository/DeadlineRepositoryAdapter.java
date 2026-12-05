@@ -1,5 +1,6 @@
 package com.beyond.bycontract.deadline.infrastructure.repository;
 
+import com.beyond.bycontract.contract.infrastructure.entity.ContractEntity;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
@@ -8,6 +9,8 @@ import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
 import com.beyond.bycontract.deadline.infrastructure.entity.DeadlineEntity;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -44,6 +47,7 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 		entity.setStatus(deadline.getStatus());
 		entity.setCompletedAt(deadline.getCompletedAt());
 		entity.setCompletedBy(deadline.getCompletedBy());
+		entity.setOutcome(deadline.getOutcome());
 		entity.setCompletionNote(deadline.getCompletionNote());
 		entity.setAssigneeId(deadline.getAssigneeId());
 		entity.setCreatedAt(deadline.getCreatedAt());
@@ -73,7 +77,8 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 	}
 
 	@Override
-	public List<Deadline> search(UUID ownerId, Collection<DeadlineStatus> statuses, DeadlineType type, UUID contractId, LocalDate from, LocalDate to, int limit) {
+	public List<Deadline> search(UUID ownerId, Collection<DeadlineStatus> statuses, DeadlineType type, UUID contractId, LocalDate from, LocalDate to,
+								 boolean includeArchivedContracts, boolean mostRecentlyClosedFirst, int limit) {
 		Specification<DeadlineEntity> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
 			predicates.add(cb.equal(root.get("ownerId"), ownerId));
@@ -90,11 +95,19 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 			if (to != null) {
 				predicates.add(cb.lessThanOrEqualTo(root.get("dueDate"), to));
 			}
+			if (!includeArchivedContracts) {
+				Subquery<UUID> activeContracts = query.subquery(UUID.class);
+				Root<ContractEntity> contract = activeContracts.from(ContractEntity.class);
+				activeContracts.select(contract.get("id")).where(cb.isFalse(contract.get("archived")));
+				predicates.add(root.get("contractId").in(activeContracts));
+			}
 			return cb.and(predicates.toArray(new Predicate[0]));
 		};
 
-		return jpaRepository.findAll(spec, PageRequest.of(0, limit, Sort.by("dueDate").ascending().and(Sort.by("createdAt").ascending())))
-				.stream().map(this::toDomain).toList();
+		Sort sort = mostRecentlyClosedFirst
+				? Sort.by("completedAt").descending().and(Sort.by("dueDate").ascending())
+				: Sort.by("dueDate").ascending().and(Sort.by("createdAt").ascending());
+		return jpaRepository.findAll(spec, PageRequest.of(0, limit, sort)).stream().map(this::toDomain).toList();
 	}
 
 	@Override
@@ -136,6 +149,7 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 				entity.getStatus(),
 				entity.getCompletedAt(),
 				entity.getCompletedBy(),
+				entity.getOutcome(),
 				entity.getCompletionNote(),
 				entity.getAssigneeId(),
 				entity.getCreatedAt(),

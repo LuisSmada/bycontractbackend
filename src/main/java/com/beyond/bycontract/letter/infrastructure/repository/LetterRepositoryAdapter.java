@@ -7,7 +7,10 @@ import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,6 +27,7 @@ public class LetterRepositoryAdapter implements LetterRepository {
 				: jpaRepository.findById(letter.getId()).orElseThrow(() -> new ResourceNotFoundException("Lettre introuvable : " + letter.getId()));
 
 		entity.setContractId(letter.getContractId());
+		entity.setDeadlineId(letter.getDeadlineId());
 		entity.setOwnerId(letter.getOwnerId());
 		entity.setKind(letter.getKind());
 		entity.setTitle(letter.getTitle());
@@ -60,10 +64,29 @@ public class LetterRepositoryAdapter implements LetterRepository {
 		jpaRepository.deleteByContractId(contractId);
 	}
 
+	@Override
+	public Map<UUID, Letter> findLatestByDeadlineIds(Collection<UUID> deadlineIds) {
+		if (deadlineIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Letter> latest = new HashMap<>();
+		// Plus récentes d'abord : la première rencontrée pour une échéance est la dernière créée
+		for (LetterEntity entity : jpaRepository.findByDeadlineIdInOrderByCreatedAtDesc(deadlineIds)) {
+			latest.putIfAbsent(entity.getDeadlineId(), toDomain(entity));
+		}
+		return latest;
+	}
+
+	@Override
+	public void detachFromDeadline(UUID deadlineId) {
+		jpaRepository.detachFromDeadline(deadlineId);
+	}
+
 	private Letter toDomain(LetterEntity entity) {
 		return new Letter(
 				entity.getId(),
 				entity.getContractId(),
+				entity.getDeadlineId(),
 				entity.getOwnerId(),
 				entity.getKind(),
 				entity.getTitle(),

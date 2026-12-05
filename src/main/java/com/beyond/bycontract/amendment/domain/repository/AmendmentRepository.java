@@ -37,4 +37,10 @@ public interface AmendmentRepository {
 	void deleteById(UUID id);
 
 	void deleteByContractId(UUID contractId);
+
+	// Le dernier avenant créé pour chacune de ces échéances ; les échéances sans avenant sont absentes
+	Map<UUID, Amendment> findLatestByDeadlineIds(Collection<UUID> deadlineIds);
+
+	// Une échéance supprimée ne laisse pas de lien orphelin
+	void detachFromDeadline(UUID deadlineId);
 }

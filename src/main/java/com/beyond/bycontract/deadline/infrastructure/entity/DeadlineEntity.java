@@ -1,5 +1,6 @@
 package com.beyond.bycontract.deadline.infrastructure.entity;
 
+import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
@@ -57,6 +58,10 @@ public class DeadlineEntity {
 
 	@Column(name = "completed_by")
 	private UUID completedBy;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "outcome", length = 30)
+	private DeadlineOutcome outcome;
 
 	@Column(name = "completion_note", length = 500)
 	private String completionNote;

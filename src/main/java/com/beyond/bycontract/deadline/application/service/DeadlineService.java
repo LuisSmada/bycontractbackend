@@ -1,5 +1,7 @@
 package com.beyond.bycontract.deadline.application.service;
 
+import com.beyond.bycontract.amendment.domain.model.Amendment;
+import com.beyond.bycontract.amendment.domain.repository.AmendmentRepository;
 import com.beyond.bycontract.company.domain.model.Company;
 import com.beyond.bycontract.company.domain.model.ParticularStakeholder;
 import com.beyond.bycontract.company.domain.repository.CompanyRepository;
@@ -13,10 +15,14 @@ import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.application.dto.DeadlineSummaryResponse;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
+import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.deadline.domain.model.DeadlineUrgency;
+import com.beyond.bycontract.deadline.domain.model.DeadlineWorkflowState;
 import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
+import com.beyond.bycontract.letter.domain.model.Letter;
+import com.beyond.bycontract.letter.domain.repository.LetterRepository;
 import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
 import com.beyond.bycontract.shared.utils.AuthorizationUtils;
@@ -31,7 +37,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,20 +56,71 @@ public class DeadlineService {
 
 	private static final int LIST_LIMIT = 500;
 
-	// Champs modifiables ; null = inchangé
-	public record DeadlineInput(String title, LocalDate dueDate, LocalDate reminderDate, UUID assigneeId) {}
+	// Champs modifiables ; null = inchangé. status/outcome/outcomeNote : clôture ou réouverture de l'échéance.
+	public record DeadlineInput(String title, LocalDate dueDate, LocalDate reminderDate, UUID assigneeId,
+								DeadlineStatus status, DeadlineOutcome outcome, String outcomeNote) {
+		public DeadlineInput(String title, LocalDate dueDate, LocalDate reminderDate, UUID assigneeId) {
+			this(title, dueDate, reminderDate, assigneeId, null, null, null);
+		}
+	}
 
 	private final DeadlineRepository deadlineRepository;
 	private final ContractRepository contractRepository;
 	private final CompanyRepository companyRepository;
 	private final ParticularStakeholderRepository particularStakeholderRepository;
 	private final UserRepository userRepository;
+	private final LetterRepository letterRepository;
+	private final AmendmentRepository amendmentRepository;
 	private final Clock clock;
 
 	@Transactional(readOnly = true)
 	public List<DeadlineResponse> list(UUID idUser, Collection<DeadlineStatus> statuses, DeadlineType type, UUID contractId, LocalDate from, LocalDate to) {
-		Collection<DeadlineStatus> effectiveStatuses = statuses == null || statuses.isEmpty() ? List.of(DeadlineStatus.OPEN) : statuses;
-		return toResponses(deadlineRepository.search(idUser, effectiveStatuses, type, contractId, from, to, LIST_LIMIT));
+		return list(idUser, statuses, type, null, contractId, from, to);
+	}
+
+	/**
+	 * Statuts : OPEN par défaut. Les échéances ouvertes sont triées par date d'échéance, les clôturées par date de clôture
+	 * décroissante. Les contrats archivés sont exclus sauf si un contrat précis est demandé.
+	 */
+	@Transactional(readOnly = true)
+	public List<DeadlineResponse> list(UUID idUser, Collection<DeadlineStatus> statuses, DeadlineType type, DeadlineUrgency urgency, UUID contractId, LocalDate from, LocalDate to) {
+		Set<DeadlineStatus> effectiveStatuses = statuses == null || statuses.isEmpty() ? EnumSet.of(DeadlineStatus.OPEN) : EnumSet.copyOf(statuses);
+
+		LocalDate effectiveFrom = from;
+		LocalDate effectiveTo = to;
+		if (urgency != null) {
+			// L'urgence n'existe que pour une échéance ouverte
+			effectiveStatuses.retainAll(EnumSet.of(DeadlineStatus.OPEN));
+			LocalDate today = LocalDate.now(clock);
+			LocalDate urgencyFrom = urgency.earliestDueDate(today);
+			LocalDate urgencyTo = urgency.latestDueDate(today);
+			effectiveFrom = latest(effectiveFrom, urgencyFrom);
+			effectiveTo = earliest(effectiveTo, urgencyTo);
+			if (effectiveFrom != null && effectiveTo != null && effectiveFrom.isAfter(effectiveTo)) {
+				return List.of();
+			}
+		}
+		if (effectiveStatuses.isEmpty()) {
+			return List.of();
+		}
+
+		boolean closedOnly = !effectiveStatuses.contains(DeadlineStatus.OPEN);
+		List<Deadline> found = deadlineRepository.search(idUser, effectiveStatuses, type, contractId, effectiveFrom, effectiveTo, contractId != null, closedOnly, LIST_LIMIT);
+		if (!closedOnly && effectiveStatuses.size() > 1) {
+			List<Deadline> ordered = new ArrayList<>(found.stream().filter(Deadline::isOpen).toList());
+			ordered.addAll(found.stream().filter(deadline -> !deadline.isOpen())
+					.sorted(Comparator.comparing(Deadline::getCompletedAt, Comparator.nullsLast(Comparator.reverseOrder()))).toList());
+			found = ordered;
+		}
+		return toResponses(found);
+	}
+
+	private static LocalDate latest(LocalDate a, LocalDate b) {
+		return a == null ? b : b == null ? a : a.isAfter(b) ? a : b;
+	}
+
+	private static LocalDate earliest(LocalDate a, LocalDate b) {
+		return a == null ? b : b == null ? a : a.isBefore(b) ? a : b;
 	}
 
 	@Transactional(readOnly = true)
@@ -151,19 +211,74 @@ public class DeadlineService {
 		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
 	}
 
+	/**
+	 * PATCH : champs de l'échéance et/ou clôture (DONE, DISMISSED avec un résultat) et réouverture (OPEN). Une clôture faite
+	 * par le système est définitive. Renvoyer l'état actuel est sans effet.
+	 */
 	@Transactional
 	public DeadlineResponse update(UUID idDeadline, UUID idRequester, DeadlineInput input) {
 		Deadline deadline = loadOwnedDeadline(idDeadline, idRequester);
 		assertAssigneeIsOwner(input.assigneeId(), deadline.getOwnerId());
+		LocalDateTime now = LocalDateTime.now(clock);
 
-		deadline.update(input.title(), input.dueDate(), input.reminderDate(), input.assigneeId(), LocalDate.now(clock), LocalDateTime.now(clock));
+		boolean closureData = input.outcome() != null || input.outcomeNote() != null;
+		boolean fieldChange = input.title() != null || input.dueDate() != null || input.reminderDate() != null || input.assigneeId() != null;
+
+		DeadlineStatus target = input.status();
+		if (target == null && closureData) {
+			if (deadline.isOpen()) {
+				throw new IllegalArgumentException("Pour renseigner un résultat, passez aussi le statut à DONE ou DISMISSED.");
+			}
+			target = deadline.getStatus();
+		}
+		if (target == DeadlineStatus.OPEN && closureData) {
+			throw new IllegalArgumentException("Une échéance ouverte n'a ni résultat ni note de clôture.");
+		}
+
+		if (!deadline.isOpen() && target == DeadlineStatus.OPEN) {
+			assertReopenable(deadline);
+			deadline.reopen(now);
+		}
+
+		if (fieldChange) {
+			deadline.update(input.title(), input.dueDate(), input.reminderDate(), input.assigneeId(), LocalDate.now(clock), now);
+		}
+
+		if (target == DeadlineStatus.DONE || target == DeadlineStatus.DISMISSED) {
+			if (deadline.isOpen()) {
+				if (target == DeadlineStatus.DONE) {
+					deadline.complete(idRequester, input.outcome(), input.outcomeNote(), now);
+				} else {
+					deadline.dismissByUser(idRequester, input.outcome(), input.outcomeNote(), now);
+				}
+			} else if (target == deadline.getStatus()) {
+				if (closureData) {
+					deadline.amendClosure(input.outcome(), input.outcomeNote(), now);
+				}
+			} else {
+				// DONE <-> DISMISSED : possible seulement pour une clôture manuelle
+				deadline.reopen(now);
+				if (target == DeadlineStatus.DONE) {
+					deadline.complete(idRequester, input.outcome(), input.outcomeNote(), now);
+				} else {
+					deadline.dismissByUser(idRequester, input.outcome(), input.outcomeNote(), now);
+				}
+			}
+		}
+
 		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
 	}
 
 	@Transactional
 	public DeadlineResponse complete(UUID idDeadline, UUID idRequester, String note) {
+		return complete(idDeadline, idRequester, null, note);
+	}
+
+	// Sans résultat indiqué, OTHER
+	@Transactional
+	public DeadlineResponse complete(UUID idDeadline, UUID idRequester, DeadlineOutcome outcome, String note) {
 		Deadline deadline = loadOwnedDeadline(idDeadline, idRequester);
-		deadline.complete(idRequester, note, LocalDateTime.now(clock));
+		deadline.complete(idRequester, outcome == null ? DeadlineOutcome.OTHER : outcome, note, LocalDateTime.now(clock));
 		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
 	}
 
@@ -174,6 +289,15 @@ public class DeadlineService {
 			return toResponses(List.of(deadline)).get(0);
 		}
 
+		assertReopenable(deadline);
+		deadline.reopen(LocalDateTime.now(clock));
+		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
+	}
+
+	private void assertReopenable(Deadline deadline) {
+		if (!deadline.isClosedManually()) {
+			throw new ConflictException("Une échéance clôturée automatiquement ne peut pas être rouverte.");
+		}
 		Contract contract = contractRepository.getContractById(deadline.getContractId())
 				.orElseThrow(() -> new ContractNotfoundException(deadline.getContractId()));
 		if (contract.isArchived() || contract.getContractStatus() == ContractStatus.EXPIRED || contract.getContractStatus() == ContractStatus.TERMINATED) {
@@ -182,9 +306,6 @@ public class DeadlineService {
 		if (deadline.isSystem() && deadlineRepository.existsOpenSystemByContractIdAndType(deadline.getContractId(), deadline.getType())) {
 			throw new ConflictException("Une échéance de ce type est déjà ouverte pour ce contrat.");
 		}
-
-		deadline.reopen(LocalDateTime.now(clock));
-		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
 	}
 
 	@Transactional
@@ -193,6 +314,8 @@ public class DeadlineService {
 		if (deadline.getSource() != DeadlineSource.USER) {
 			throw new ConflictException("Une échéance générée par le contrat ne peut pas être supprimée.");
 		}
+		letterRepository.detachFromDeadline(idDeadline);
+		amendmentRepository.detachFromDeadline(idDeadline);
 		deadlineRepository.deleteById(idDeadline);
 	}
 
@@ -239,8 +362,13 @@ public class DeadlineService {
 
 		Set<UUID> userIds = new HashSet<>();
 		deadlines.stream().map(Deadline::getAssigneeId).filter(Objects::nonNull).forEach(userIds::add);
+		deadlines.stream().map(Deadline::getCompletedBy).filter(Objects::nonNull).forEach(userIds::add);
 		Map<UUID, User> users = userIds.isEmpty() ? Map.of() : userRepository.getUsersByIds(userIds).stream()
 				.collect(Collectors.toMap(User::getId, Function.identity()));
+
+		Set<UUID> deadlineIds = deadlines.stream().map(Deadline::getId).collect(Collectors.toSet());
+		Map<UUID, Letter> letters = letterRepository.findLatestByDeadlineIds(deadlineIds);
+		Map<UUID, Amendment> amendments = amendmentRepository.findLatestByDeadlineIds(deadlineIds);
 
 		return deadlines.stream().map(deadline -> {
 			Contract contract = contracts.get(deadline.getContractId());
@@ -255,6 +383,9 @@ public class DeadlineService {
 			}
 
 			User assignee = deadline.getAssigneeId() == null ? null : users.get(deadline.getAssigneeId());
+			User completedBy = deadline.getCompletedBy() == null ? null : users.get(deadline.getCompletedBy());
+			Letter letter = letters.get(deadline.getId());
+			Amendment amendment = amendments.get(deadline.getId());
 
 			Long daysLeft = deadline.isOpen() ? ChronoUnit.DAYS.between(today, deadline.getDueDate()) : null;
 
@@ -270,7 +401,13 @@ public class DeadlineService {
 					deadline.getDueDate(),
 					deadline.getReminderDate(),
 					deadline.getStatus(),
+					deadline.getOutcome(),
+					deadline.getCompletionNote(),
 					deadline.getCompletedAt(),
+					completedBy == null ? null : new DeadlineResponse.ActorDto(completedBy.getId(), completedBy.getFirstName(), completedBy.getLastName()),
+					workflowState(deadline, letter, amendment),
+					letter == null ? null : new DeadlineResponse.LinkedLetterDto(letter.getId(), letter.getStatus(), letter.getKind()),
+					amendment == null ? null : new DeadlineResponse.LinkedAmendmentDto(amendment.getId(), amendment.getStatus()),
 					assignee == null ? null : new DeadlineResponse.AssigneeDto(assignee.getId(), assignee.getFirstName(), assignee.getLastName()),
 					daysLeft,
 					daysLeft == null ? null : DeadlineUrgency.fromDaysLeft(daysLeft),
@@ -280,5 +417,29 @@ public class DeadlineService {
 					deadline.getModifiedAt()
 			);
 		}).toList();
+	}
+
+	// S'appuie sur le dernier document lié ; un avenant déjà appliqué ne décrit plus un traitement en cours
+	static DeadlineWorkflowState workflowState(Deadline deadline, Letter letter, Amendment amendment) {
+		if (!deadline.isOpen()) {
+			return DeadlineWorkflowState.CLOSED;
+		}
+		boolean letterIsLatest = letter != null && (amendment == null || !letter.getCreatedAt().isBefore(amendment.getCreatedAt()));
+		if (letterIsLatest) {
+			return switch (letter.getStatus()) {
+				case DRAFT -> DeadlineWorkflowState.LETTER_DRAFT;
+				case AWAITING_SIGNATURE -> DeadlineWorkflowState.LETTER_AWAITING_SIGNATURE;
+				case SIGNED -> DeadlineWorkflowState.LETTER_SIGNED;
+			};
+		}
+		if (amendment != null) {
+			return switch (amendment.getStatus()) {
+				case DRAFT -> DeadlineWorkflowState.AMENDMENT_DRAFT;
+				case AWAITING_SIGNATURE -> DeadlineWorkflowState.AMENDMENT_AWAITING_SIGNATURE;
+				case SIGNED -> DeadlineWorkflowState.AMENDMENT_SIGNED;
+				case APPLIED -> DeadlineWorkflowState.TO_HANDLE;
+			};
+		}
+		return DeadlineWorkflowState.TO_HANDLE;
 	}
 }

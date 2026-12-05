@@ -23,7 +23,9 @@ public interface DeadlineRepository {
 
 	boolean existsOpenSystemByContractIdAndType(UUID contractId, DeadlineType type);
 
-	List<Deadline> search(UUID ownerId, Collection<DeadlineStatus> statuses, DeadlineType type, UUID contractId, LocalDate from, LocalDate to, int limit);
+	// Archivées exclues sauf demande explicite ; mostRecentlyClosedFirst : tri par date de clôture décroissante (historique)
+	List<Deadline> search(UUID ownerId, Collection<DeadlineStatus> statuses, DeadlineType type, UUID contractId, LocalDate from, LocalDate to,
+						  boolean includeArchivedContracts, boolean mostRecentlyClosedFirst, int limit);
 
 	// Échéances ouvertes des contrats non archivés d'un utilisateur (résumé)
 	List<Deadline> findOpenOfActiveContractsByOwner(UUID ownerId);

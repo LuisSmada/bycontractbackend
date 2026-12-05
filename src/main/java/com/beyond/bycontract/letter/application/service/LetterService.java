@@ -6,6 +6,7 @@ import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineLinkService;
 import com.beyond.bycontract.letter.application.dto.CreateLetterCommand;
 import com.beyond.bycontract.letter.application.dto.LetterResponse;
 import com.beyond.bycontract.letter.domain.model.Letter;
@@ -52,6 +53,7 @@ public class LetterService {
 	public record LetterPdf(byte[] content, String filename) {}
 
 	private final LetterRepository letterRepository;
+	private final DeadlineLinkService deadlineLinkService;
 	private final ContractRepository contractRepository;
 	private final ContractCounterpartyResolver counterpartyResolver;
 	private final UserRepository userRepository;
@@ -67,6 +69,7 @@ public class LetterService {
 		if (contract.isArchived() || (contract.getContractStatus() != ContractStatus.SIGNED && contract.getContractStatus() != ContractStatus.ACTIVE)) {
 			throw new ContractStateException("Une lettre de non-reconduction ou de résiliation ne peut être préparée que pour un contrat signé ou actif et non archivé.");
 		}
+		UUID deadlineId = deadlineLinkService.validate(command.deadlineId(), contractId, idRequester);
 
 		LocalDate today = LocalDate.now(clock);
 		LocalDate letterDate = command.letterDate() == null ? today : command.letterDate();
@@ -102,7 +105,7 @@ public class LetterService {
 				command.reason()
 		), objectMapper);
 
-		Letter letter = Letter.create(contractId, idRequester, command.kind(), generated.title(), generated.body(), generated.plainText(),
+		Letter letter = Letter.create(contractId, deadlineId, idRequester, command.kind(), generated.title(), generated.body(), generated.plainText(),
 				letterDate, noticeDeadline, endDate, LocalDateTime.now(clock));
 		return toResponse(letterRepository.save(letter), contract);
 	}
@@ -211,6 +214,7 @@ public class LetterService {
 		return new LetterResponse(
 				letter.getId(),
 				letter.getContractId(),
+				letter.getDeadlineId(),
 				contract.getName(),
 				letter.getKind(),
 				letter.getStatus(),

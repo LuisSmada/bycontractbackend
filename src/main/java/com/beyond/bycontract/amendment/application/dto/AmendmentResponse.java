@@ -12,6 +12,8 @@ import java.util.UUID;
 public record AmendmentResponse(
 		UUID id,
 		UUID contractId,
+		// Échéance à laquelle l'avenant répond, null s'il n'est lié à aucune
+		UUID deadlineId,
 		String contractName,
 		// Numéro d'ordre dans le contrat : 1, 2, 3...
 		int number,

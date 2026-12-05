@@ -16,7 +16,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "amendments", indexes = {
 		@Index(name = "idx_amendments_contract", columnList = "contract_id"),
-		@Index(name = "idx_amendments_owner", columnList = "owner_id")
+		@Index(name = "idx_amendments_owner", columnList = "owner_id"),
+		@Index(name = "idx_amendments_deadline", columnList = "deadline_id")
 }, uniqueConstraints = {
 		@UniqueConstraint(name = "uq_amendments_contract_number", columnNames = {"contract_id", "number"})
 })
@@ -31,6 +32,9 @@ public class AmendmentEntity {
 
 	@Column(name = "contract_id", nullable = false)
 	private UUID contractId;
+
+	@Column(name = "deadline_id")
+	private UUID deadlineId;
 
 	@Column(name = "owner_id", nullable = false)
 	private UUID ownerId;

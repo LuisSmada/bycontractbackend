@@ -30,6 +30,7 @@ public class AmendmentRepositoryAdapter implements AmendmentRepository {
 				: jpaRepository.findById(amendment.getId()).orElseThrow(() -> new ResourceNotFoundException("Avenant introuvable : " + amendment.getId()));
 
 		entity.setContractId(amendment.getContractId());
+		entity.setDeadlineId(amendment.getDeadlineId());
 		entity.setOwnerId(amendment.getOwnerId());
 		entity.setNumber(amendment.getNumber());
 		entity.setTitle(amendment.getTitle());
@@ -117,10 +118,29 @@ public class AmendmentRepositoryAdapter implements AmendmentRepository {
 		jpaRepository.deleteByContractId(contractId);
 	}
 
+	@Override
+	public Map<UUID, Amendment> findLatestByDeadlineIds(Collection<UUID> deadlineIds) {
+		if (deadlineIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Amendment> latest = new HashMap<>();
+		// Plus récents d'abord : le premier rencontré pour une échéance est le dernier créé
+		for (AmendmentEntity entity : jpaRepository.findByDeadlineIdInOrderByCreatedAtDesc(deadlineIds)) {
+			latest.putIfAbsent(entity.getDeadlineId(), toDomain(entity));
+		}
+		return latest;
+	}
+
+	@Override
+	public void detachFromDeadline(UUID deadlineId) {
+		jpaRepository.detachFromDeadline(deadlineId);
+	}
+
 	private Amendment toDomain(AmendmentEntity entity) {
 		return new Amendment(
 				entity.getId(),
 				entity.getContractId(),
+				entity.getDeadlineId(),
 				entity.getOwnerId(),
 				entity.getNumber(),
 				entity.getTitle(),

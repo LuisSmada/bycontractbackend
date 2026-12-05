@@ -240,8 +240,8 @@ class DeadlineFlowIntegrationTest {
 		syncService.syncForContract(id);
 		DeadlineResponse system = find(deadlines(id), DeadlineType.RENEWAL, DeadlineStatus.OPEN);
 
-		assertThrows(ConflictException.class, () -> deadlineService.update(system.id(), owner, new DeadlineInput(null, TODAY.plusDays(200), null, null)));
-		assertThrows(ConflictException.class, () -> deadlineService.update(system.id(), owner, new DeadlineInput("Autre titre", null, null, null)));
+		assertThrows(IllegalArgumentException.class, () -> deadlineService.update(system.id(), owner, new DeadlineInput(null, TODAY.plusDays(200), null, null)));
+		assertThrows(IllegalArgumentException.class, () -> deadlineService.update(system.id(), owner, new DeadlineInput("Autre titre", null, null, null)));
 		DeadlineResponse withReminder = deadlineService.update(system.id(), owner, new DeadlineInput(null, null, LocalDate.of(2027, 3, 1), owner));
 		assertEquals(LocalDate.of(2027, 3, 1), withReminder.reminderDate());
 

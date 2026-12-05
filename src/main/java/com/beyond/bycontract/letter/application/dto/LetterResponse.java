@@ -13,6 +13,8 @@ import java.util.UUID;
 public record LetterResponse(
 		UUID id,
 		UUID contractId,
+		// Échéance à laquelle la lettre répond, null si elle n'est liée à aucune
+		UUID deadlineId,
 		String contractName,
 		LetterKind kind,
 		LetterStatus status,

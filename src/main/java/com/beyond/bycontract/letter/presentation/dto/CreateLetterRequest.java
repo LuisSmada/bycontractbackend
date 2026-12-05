@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * Tous les champs sauf kind sont facultatifs : l'expéditeur est l'utilisateur, le destinataire est la partie du contrat,
@@ -22,9 +23,11 @@ public record CreateLetterRequest(
 		@Size(max = 500) String recipientAddress,
 		@Size(max = 100) String place,
 		SendingMethod sendingMethod,
-		@Size(max = 1000) String reason
+		@Size(max = 1000) String reason,
+		// Échéance (ouverte, de ce contrat) à laquelle la lettre répond
+		UUID deadlineId
 ) {
 	public CreateLetterCommand toCommand() {
-		return new CreateLetterCommand(kind, letterDate, terminationDate, senderName, senderAddress, recipientAddress, place, sendingMethod, reason);
+		return new CreateLetterCommand(kind, letterDate, terminationDate, senderName, senderAddress, recipientAddress, place, sendingMethod, reason, deadlineId);
 	}
 }
