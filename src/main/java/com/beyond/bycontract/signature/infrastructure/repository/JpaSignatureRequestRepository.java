@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +21,15 @@ public interface JpaSignatureRequestRepository extends JpaRepository<SignatureRe
 	Optional<SignatureRequestEntity> findFirstByIdContractAndIdLetterIsNullAndIdAmendmentIsNullOrderByCreatedAtDesc(UUID idContract);
 
 	boolean existsByIdContractAndStatusAndIdLetterIsNullAndIdAmendmentIsNull(UUID idContract, SignatureRequestStatus status);
+
+	// Dernière demande de chaque contrat (hors lettres et avenants)
+	@Query("""
+			SELECT r.idContract, r.status FROM SignatureRequestEntity r
+			WHERE r.idContract IN :idContracts AND r.idLetter IS NULL AND r.idAmendment IS NULL
+			AND r.createdAt = (SELECT MAX(r2.createdAt) FROM SignatureRequestEntity r2
+				WHERE r2.idContract = r.idContract AND r2.idLetter IS NULL AND r2.idAmendment IS NULL)
+			""")
+	List<Object[]> findLatestStatusByContractIds(@Param("idContracts") Collection<UUID> idContracts);
 
 	Optional<SignatureRequestEntity> findFirstByIdAmendmentAndStatus(UUID idAmendment, SignatureRequestStatus status);
 

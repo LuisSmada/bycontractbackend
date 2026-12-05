@@ -83,8 +83,13 @@ class ContractRequestsJsonTest {
 		assertEquals(Boolean.TRUE, archive.archived());
 		assertNull(archive.name());
 
-		UpdateContractRequest status = MAPPER.readValue("{ \"status\": \"IN_REVIEW\" }", UpdateContractRequest.class);
-		assertEquals(ContractStatus.IN_REVIEW, status.status());
+		UpdateContractRequest status = MAPPER.readValue("{ \"status\": \"AWAITING_SIGNATURE\" }", UpdateContractRequest.class);
+		assertEquals(ContractStatus.AWAITING_SIGNATURE, status.status());
+	}
+
+	@Test
+	void theRemovedInReviewStatusIsRejected() {
+		assertThrows(Exception.class, () -> MAPPER.readValue("{ \"status\": \"IN_REVIEW\" }", UpdateContractRequest.class));
 	}
 
 	@Test

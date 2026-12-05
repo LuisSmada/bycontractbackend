@@ -2,6 +2,7 @@ package com.beyond.bycontract.contract.application.dto;
 
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
+import com.beyond.bycontract.signature.domain.model.SignatureRequestStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -33,7 +34,9 @@ public record FindContractResponse(
 		// Nombre d'avenants appliqués
 		int amendmentCount,
 		// Avenant en cours (en rédaction, en signature ou signé pas encore en vigueur), null s'il n'y en a pas
-		UUID openAmendmentId
+		UUID openAmendmentId,
+		// Statut de la dernière demande de signature du contrat ; null si rien n'a jamais été envoyé
+		SignatureRequestStatus signatureRequestStatus
 ) {
 	public record AuthorDto(
 			UUID id,

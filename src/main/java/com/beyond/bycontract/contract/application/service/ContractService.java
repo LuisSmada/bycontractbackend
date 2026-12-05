@@ -25,6 +25,9 @@ import com.beyond.bycontract.amendment.domain.model.Amendment;
 import com.beyond.bycontract.amendment.domain.repository.AmendmentRepository;
 import com.beyond.bycontract.letter.application.service.LetterService;
 import com.beyond.bycontract.signature.application.service.SignatureService;
+import com.beyond.bycontract.signature.domain.model.SignatureRequest;
+import com.beyond.bycontract.signature.domain.model.SignatureRequestStatus;
+import com.beyond.bycontract.signature.domain.repository.SignatureRequestRepository;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
@@ -62,6 +65,7 @@ public class ContractService {
 	private final LetterService letterService;
 	private final AmendmentService amendmentService;
 	private final AmendmentRepository amendmentRepository;
+	private final SignatureRequestRepository signatureRequestRepository;
 	private final DeadlineSyncService deadlineSyncService;
 	private final Clock clock;
 
@@ -138,6 +142,7 @@ public class ContractService {
 				savedContract.getNoticePeriodDays(),
 				savedContract.getRenewalPeriodMonths(),
 				0,
+				null,
 				null
 		);
 
@@ -208,6 +213,7 @@ public class ContractService {
 		Set<UUID> contractIds = contracts.stream().map(Contract::getId).collect(Collectors.toSet());
 		Map<UUID, Long> amendmentCounts = amendmentRepository.countAppliedByContractIds(contractIds);
 		Map<UUID, UUID> openAmendments = amendmentRepository.findOpenIdsByContractIds(contractIds);
+		Map<UUID, SignatureRequestStatus> signatureStatuses = signatureRequestRepository.findLatestStatusByContractIds(contractIds);
 
 		return contracts.stream().map(contract -> {
 			User author = Optional.ofNullable(authorsById.get(contract.getIdAuthor())).orElseThrow(() -> new UserNotFoundException("No user found with id: " + contract.getIdAuthor()));
@@ -242,7 +248,8 @@ public class ContractService {
 					contract.getNoticePeriodDays(),
 					contract.getRenewalPeriodMonths(),
 					amendmentCounts.getOrDefault(contract.getId(), 0L).intValue(),
-					openAmendments.get(contract.getId())
+					openAmendments.get(contract.getId()),
+					signatureStatuses.get(contract.getId())
 			);
 		}).toList();
 	}
@@ -317,7 +324,8 @@ public class ContractService {
 				contract.getSignedAt(),
 				contract.getRenewalPeriodMonths(),
 				(int) amendmentRepository.countAppliedByContractId(contract.getId()),
-				amendmentRepository.findOpenByContractId(contract.getId()).map(Amendment::getId).orElse(null)
+				amendmentRepository.findOpenByContractId(contract.getId()).map(Amendment::getId).orElse(null),
+				signatureRequestRepository.findLatestByContractId(contract.getId()).map(SignatureRequest::getStatus).orElse(null)
 		);
 	}
 

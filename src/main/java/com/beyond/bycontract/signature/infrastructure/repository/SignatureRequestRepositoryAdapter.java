@@ -8,7 +8,10 @@ import com.beyond.bycontract.signature.infrastructure.entity.SignatureRequestEnt
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -50,6 +53,18 @@ public class SignatureRequestRepositoryAdapter implements SignatureRequestReposi
 	@Override
 	public Optional<SignatureRequest> findLatestByContractId(UUID idContract) {
 		return jpaRepository.findFirstByIdContractAndIdLetterIsNullAndIdAmendmentIsNullOrderByCreatedAtDesc(idContract).map(this::toDomain);
+	}
+
+	@Override
+	public Map<UUID, SignatureRequestStatus> findLatestStatusByContractIds(Collection<UUID> idContracts) {
+		if (idContracts.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, SignatureRequestStatus> statuses = new HashMap<>();
+		for (Object[] row : jpaRepository.findLatestStatusByContractIds(idContracts)) {
+			statuses.put((UUID) row[0], (SignatureRequestStatus) row[1]);
+		}
+		return statuses;
 	}
 
 	@Override

@@ -97,12 +97,24 @@ class ContractTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = ContractStatus.class, names = {"DRAFT", "IN_REVIEW", "AWAITING_SIGNATURE"})
-	void userCanMoveBetweenDraftReviewAndAwaitingSignature(ContractStatus from) {
-		for (ContractStatus target : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.IN_REVIEW, ContractStatus.AWAITING_SIGNATURE}) {
+	@EnumSource(value = ContractStatus.class, names = {"DRAFT", "AWAITING_SIGNATURE"})
+	void userCanMoveBetweenDraftAndAwaitingSignature(ContractStatus from) {
+		for (ContractStatus target : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.AWAITING_SIGNATURE}) {
 			Contract contract = contractWith(from);
 			rename(contract, target);
 			assertEquals(target, contract.getContractStatus());
+		}
+	}
+
+	@Test
+	void onlyAFinalVersionCanBeSentForSignature() {
+		contractWith(ContractStatus.AWAITING_SIGNATURE).assertCanRequestSignature();
+
+		ContractStateException draft = assertThrows(ContractStateException.class, () -> contractWith(ContractStatus.DRAFT).assertCanRequestSignature());
+		assertTrue(draft.getMessage().contains("Prêt à signer"));
+
+		for (ContractStatus status : new ContractStatus[]{ContractStatus.SIGNED, ContractStatus.ACTIVE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
+			assertThrows(ContractStateException.class, () -> contractWith(status).assertCanRequestSignature());
 		}
 	}
 
@@ -156,7 +168,7 @@ class ContractTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = ContractStatus.class, names = {"IN_REVIEW", "AWAITING_SIGNATURE", "SIGNED", "ACTIVE"})
+	@EnumSource(value = ContractStatus.class, 	names = {"AWAITING_SIGNATURE", "SIGNED", "ACTIVE"})
 	void nonArchivableStatuses(ContractStatus status) {
 		Contract contract = contractWith(status);
 		assertThrows(ContractStateException.class, () -> contract.changeArchived(true));
@@ -211,7 +223,7 @@ class ContractTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = ContractStatus.class, names = {"DRAFT", "IN_REVIEW", "SIGNED", "ACTIVE", "EXPIRED", "TERMINATED"})
+	@EnumSource(value = ContractStatus.class, 	names = {"DRAFT", "SIGNED", "ACTIVE", "EXPIRED", "TERMINATED"})
 	void onlyAwaitingSignatureContractsCanBeSigned(ContractStatus status) {
 		Contract contract = contractWith(status);
 		assertThrows(ContractStateException.class, () -> contract.markAsSigned("key.pdf", TODAY));
@@ -227,7 +239,7 @@ class ContractTest {
 		signed.terminate();
 		assertEquals(ContractStatus.TERMINATED, signed.getContractStatus());
 
-		for (ContractStatus status : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.IN_REVIEW, ContractStatus.AWAITING_SIGNATURE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
+		for (ContractStatus status : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.AWAITING_SIGNATURE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
 			assertThrows(ContractStateException.class, contractWith(status)::terminate);
 		}
 	}
