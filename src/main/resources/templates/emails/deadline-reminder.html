@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+            margin: 0;
+            padding: 40px 20px;
+            color: #334155;
+        }
+        .container {
+            background-color: #ffffff;
+            max-width: 600px;
+            margin: 0 auto;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+        .brand-accent { height: 6px; background: linear-gradient(90deg, #4f46e5 0%, #818cf8 100%); }
+        .content-wrapper { padding: 40px; }
+        .logo-container { text-align: center; margin-bottom: 24px; }
+        .logo-container img { height: 60px; }
+        h1 { font-size: 21px; color: #0f172a; text-align: center; margin: 0 0 24px 0; }
+        p { font-size: 15px; line-height: 1.6; margin: 0 0 16px 0; }
+        .card {
+            background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+            padding: 16px 20px; margin: 20px 0;
+        }
+        .card .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin: 0; }
+        .card .value { font-size: 15px; color: #0f172a; font-weight: 600; margin: 0 0 12px 0; }
+        .money {
+            background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 14px 16px;
+            border-radius: 0 8px 8px 0; font-size: 15px; color: #78350f; margin: 20px 0;
+        }
+        .late { color: #dc2626; font-weight: 600; }
+        .btn-container { text-align: center; margin: 28px 0 8px 0; }
+        .btn {
+            display: inline-block; background-color: #4f46e5; color: #ffffff; padding: 14px 28px;
+            border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; margin: 4px;
+        }
+        .btn-secondary { background-color: #ffffff; color: #4f46e5; border: 1px solid #c7d2fe; }
+        .footer {
+            background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 24px 40px;
+            text-align: center; font-size: 13px; color: #64748b;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="brand-accent"></div>
+    <div class="content-wrapper">
+        <div class="logo-container">
+            <img src="cid:logoImage" alt="BYCONTRACT Logo" />
+        </div>
+
+        <h1 th:text="${title}">Fin du préavis — Maintenance ACME</h1>
+        <p>Bonjour <span th:text="${firstName}">Client</span>,</p>
+
+        <p th:if="${!overdue}">
+            Une échéance de votre contrat <strong th:text="${contractName}">Maintenance ACME</strong> arrive :
+            <strong th:text="${dueDate} + ' (' + ${when} + ')'">31 décembre 2026 (dans 14 jours)</strong>.
+        </p>
+        <p th:if="${overdue}" class="late">
+            Une échéance de votre contrat <span th:text="${contractName}">Maintenance ACME</span> est dépassée depuis le
+            <span th:text="${dueDate}">31 décembre 2026</span> (<span th:text="${when}">en retard de 1 jour</span>).
+        </p>
+
+        <div class="money" th:if="${amountAtStake != null and noticeDeadline and !overdue}">
+            <strong th:text="${amountAtStake}">12 000 €</strong> se reconduisent si vous n'envoyez pas votre préavis avant le
+            <strong th:text="${dueDate}">31 décembre 2026</strong>.
+        </div>
+        <div class="money" th:if="${amountAtStake != null and noticeDeadline and overdue}">
+            Le délai de préavis est dépassé : <strong th:text="${amountAtStake}">12 000 €</strong> risquent de se reconduire.
+            Vérifiez les conditions de votre contrat.
+        </div>
+        <div class="money" th:if="${amountAtStake != null and !noticeDeadline}">
+            <strong th:text="${amountAtStake}">12 000 €</strong> sont concernés par cette échéance.
+        </div>
+
+        <div class="card">
+            <p class="label">Contrat</p>
+            <p class="value" th:text="${partyName != null} ? ${contractName} + ' · ' + ${partyName} : ${contractName}">Maintenance ACME · ACME SAS</p>
+            <p class="label">Échéance</p>
+            <p class="value" th:text="${dueDate}">31 décembre 2026</p>
+            <p class="label" th:if="${contractEndDate != null}">Date de reconduction ou de fin du contrat</p>
+            <p class="value" th:if="${contractEndDate != null}" th:text="${contractEndDate}">31 mars 2027</p>
+        </div>
+
+        <div class="btn-container">
+            <a th:href="${deadlineUrl}" class="btn">Ouvrir l'échéance</a><br>
+            <a th:if="${noticeDeadline}" th:href="${letterUrl}" class="btn btn-secondary">Préparer la lettre</a>
+            <a th:href="${doneUrl}" class="btn btn-secondary">Marquer comme traitée</a>
+        </div>
+        <p style="font-size:13px;color:#64748b;text-align:center;margin-top:16px;">
+            Ces liens ouvrent BYCONTRACT : une connexion est demandée, aucune action n'est exécutée sans vous.
+        </p>
+    </div>
+
+    <div class="footer">
+        Vous recevez ce rappel car une échéance de l'un de vos contrats approche. Vous pouvez choisir les rappels reçus dans les paramètres de votre compte<span th:if="${unsubscribeUrl != null}"> ou <a th:href="${unsubscribeUrl}">vous désinscrire des e-mails en un clic</a></span>.<br>
+        &copy; 2026 <strong>Groupe BEYOND</strong>. Tous droits réservés.
+    </div>
+</div>
+</body>
+</html>

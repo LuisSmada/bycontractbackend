@@ -7,7 +7,12 @@ import lombok.RequiredArgsConstructor;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Getter
 @Builder
@@ -34,6 +39,13 @@ public class User {
 	private String termsVersion;
 	private Boolean emailNotifications;
 	private String calendarTokenHash;
+	// Récapitulatif du lundi ; null = activé
+	private Boolean weeklyDigest;
+	// Jours avant l'échéance où un rappel est envoyé, séparés par des virgules ("60,30,7,0") ; null = valeurs par défaut
+	private String reminderOffsets;
+
+	public static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(60, 30, 7, 0);
+	public static final Set<Integer> ALLOWED_REMINDER_OFFSETS = Set.of(90, 60, 30, 14, 7, 3, 1, 0);
 
 	public User() {
 	}
@@ -61,8 +73,42 @@ public class User {
 				null,
 				null,
 				true,
+				null,
+				null,
 				null
 		);
+	}
+
+	public boolean wantsWeeklyDigest() {
+		return !Boolean.FALSE.equals(weeklyDigest);
+	}
+
+	public List<Integer> reminderOffsetsDays() {
+		if (reminderOffsets == null || reminderOffsets.isBlank()) {
+			return DEFAULT_REMINDER_OFFSETS;
+		}
+		return Arrays.stream(reminderOffsets.split(",")).map(String::trim).filter(part -> !part.isEmpty()).map(Integer::valueOf).toList();
+	}
+
+	/**
+	 * Préférences de notification ; null = inchangé. Les jours de rappel doivent faire partie des valeurs autorisées
+	 * (90, 60, 30, 14, 7, 3, 1, 0) ; ils sont dédoublonnés et triés du plus lointain au plus proche.
+	 */
+	public void updateNotificationPreferences(Boolean newEmailNotifications, Boolean newWeeklyDigest, List<Integer> newReminderOffsets) {
+		if (newReminderOffsets != null) {
+			for (Integer offset : newReminderOffsets) {
+				if (offset == null || !ALLOWED_REMINDER_OFFSETS.contains(offset)) {
+					throw new IllegalArgumentException("Jour de rappel non autorisé : " + offset + " (valeurs possibles : 90, 60, 30, 14, 7, 3, 1, 0).");
+				}
+			}
+			this.reminderOffsets = newReminderOffsets.stream().distinct().sorted(Comparator.reverseOrder()).map(String::valueOf).collect(Collectors.joining(","));
+		}
+		if (newEmailNotifications != null) {
+			this.emailNotifications = newEmailNotifications;
+		}
+		if (newWeeklyDigest != null) {
+			this.weeklyDigest = newWeeklyDigest;
+		}
 	}
 
 	// Seul le hash du jeton du flux calendrier est conservé ; null = flux désactivé

@@ -100,7 +100,7 @@
     </div>
 
     <div class="footer">
-        Vous recevez ce récapitulatif chaque lundi. Vous pouvez le désactiver à tout moment dans les paramètres de votre compte.<br>
+        Vous recevez ce récapitulatif chaque lundi. Vous pouvez le désactiver à tout moment dans les paramètres de votre compte<span th:if="${unsubscribeUrl != null}"> ou <a th:href="${unsubscribeUrl}">vous désinscrire des e-mails en un clic</a></span>.<br>
         &copy; 2026 <strong>Groupe BEYOND</strong>. Tous droits réservés.
     </div>
 </div>
