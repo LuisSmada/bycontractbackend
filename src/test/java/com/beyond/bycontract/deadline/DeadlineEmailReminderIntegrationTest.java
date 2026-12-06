@@ -32,15 +32,18 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
  * Rappels par e-mail : contrat reconduit tacitement, préavis à envoyer avant le 2026-12-31 (90 jours avant la fin au 2027-03-31).
  * Le service reçoit la date du jour en paramètre : aucune horloge à figer.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.reminders.retry-delay-ms=0")
 @Transactional
 class DeadlineEmailReminderIntegrationTest {
 
@@ -203,6 +206,36 @@ class DeadlineEmailReminderIntegrationTest {
 		entityManager.flush();
 		List<DeadlineEventType> types = eventService.list(notice, owner).stream().map(DeadlineEventResponse::type).toList();
 		assertEquals(List.of(DeadlineEventType.CREATED, DeadlineEventType.REMINDER_SENT), types);
+	}
+
+	@Test
+	void aTransientSendFailureIsRetriedImmediately() {
+		doThrow(new RuntimeException("SMTP indisponible")).doNothing()
+				.when(emailRepository).sendDeadlineReminderEmail(anyString(), anyString(), any(), anyString());
+
+		assertEquals(1, run(LocalDate.of(2026, 12, 17)));
+		verify(emailRepository, times(2)).sendDeadlineReminderEmail(anyString(), anyString(), any(), anyString());
+		// Le rappel est bien enregistré : un nouveau passage le même jour n'envoie rien
+		reset(emailRepository);
+		assertEquals(0, run(LocalDate.of(2026, 12, 17)));
+	}
+
+	@Test
+	void aReminderThatCouldNotBeSentIsNotLostAndGoesOutOnTheNextRun() {
+		doThrow(new RuntimeException("SMTP indisponible"))
+				.when(emailRepository).sendDeadlineReminderEmail(anyString(), anyString(), any(), anyString());
+		assertEquals(0, run(LocalDate.of(2026, 12, 17)));
+
+		UUID notice = deadlineService.listForContract(contract, owner).stream().filter(d -> d.type().name().equals("NOTICE_PERIOD")).findFirst().orElseThrow().id();
+		entityManager.flush();
+		assertFalse(eventService.list(notice, owner).stream().anyMatch(event -> event.type() == DeadlineEventType.REMINDER_SENT));
+
+		// Le service de messagerie est rétabli : le lendemain, le rappel part (il n'est plus qu'à 13 jours)
+		reset(emailRepository);
+		doNothing().when(emailRepository).sendDeadlineReminderEmail(anyString(), anyString(), any(), anyString());
+		assertEquals(1, run(LocalDate.of(2026, 12, 18)));
+		assertTrue(sent().get(0).subject().contains("dans 13 jours"));
+		assertEquals(0, run(LocalDate.of(2026, 12, 18)));
 	}
 
 	@Test

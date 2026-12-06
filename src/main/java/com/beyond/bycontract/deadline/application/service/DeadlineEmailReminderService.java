@@ -59,6 +59,7 @@ public class DeadlineEmailReminderService {
 	private final UnsubscribeService unsubscribeService;
 	private final String frontendUrl;
 	private final String deadlinePath;
+	private final long retryDelayMs;
 	private final TransactionTemplate transaction;
 
 	public DeadlineEmailReminderService(
@@ -72,6 +73,7 @@ public class DeadlineEmailReminderService {
 			UnsubscribeService unsubscribeService,
 			@Value("${application.cors.allowed-origins}") String frontendUrl,
 			@Value("${app.frontend.deadline-path}") String deadlinePath,
+			@Value("${app.reminders.retry-delay-ms:3000}") long retryDelayMs,
 			PlatformTransactionManager transactionManager
 	) {
 		this.deadlineRepository = deadlineRepository;
@@ -84,12 +86,16 @@ public class DeadlineEmailReminderService {
 		this.unsubscribeService = unsubscribeService;
 		this.frontendUrl = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
 		this.deadlinePath = deadlinePath;
+		this.retryDelayMs = retryDelayMs;
 		this.transaction = new TransactionTemplate(transactionManager);
 	}
 
-	private record Pending(Deadline deadline, User recipient, long daysLeft) {}
+	private record Pending(Deadline deadline, User recipient, long daysLeft, String kind) {}
 
 	/**
+	 * Un échec d'envoi n'est jamais silencieux : l'envoi est retenté une fois après une courte pause ; s'il échoue encore,
+	 * le rappel est retiré du journal pour que le prochain passage (le lendemain, ou le passage de midi) le renvoie.
+	 *
 	 * @return le nombre d'e-mails envoyés
 	 */
 	public int sendReminders(LocalDate today) {
@@ -106,21 +112,46 @@ public class DeadlineEmailReminderService {
 				.collect(Collectors.toMap(User::getId, Function.identity())));
 
 		int sent = 0;
+		int failed = 0;
 		for (Deadline deadline : open) {
+			Pending pending = null;
 			try {
 				User recipient = users.get(recipientId(deadline));
-				Pending pending = recipient == null ? null : transaction.execute(status -> plan(deadline, recipient, today));
+				pending = recipient == null ? null : transaction.execute(status -> plan(deadline, recipient, today));
 				if (pending != null) {
-					send(pending, contracts.get(deadline.getContractId()));
+					sendWithRetry(pending, contracts.get(deadline.getContractId()));
 					sent++;
 				}
 			} catch (RuntimeException e) {
 				// Une échéance en erreur ne doit pas empêcher les autres d'être rappelées
-				log.error("Rappel par e-mail impossible pour l'échéance {}", deadline.getId(), e);
+				failed++;
+				log.error("Rappel par e-mail impossible pour l'échéance {} : il sera retenté au prochain passage", deadline.getId(), e);
+				if (pending != null) {
+					Pending failedReminder = pending;
+					transaction.executeWithoutResult(status -> reminderLog.unregister(failedReminder.deadline().getId(), failedReminder.kind()));
+				}
 			}
 		}
-		log.info("{} e-mail(s) de rappel envoyé(s)", sent);
+		log.info("{} e-mail(s) de rappel envoyé(s), {} échec(s)", sent, failed);
 		return sent;
+	}
+
+	private void sendWithRetry(Pending pending, Contract contract) {
+		try {
+			send(pending, contract);
+		} catch (RuntimeException first) {
+			log.warn("Envoi du rappel de l'échéance {} échoué, nouvel essai : {}", pending.deadline().getId(), first.getMessage());
+			pause();
+			send(pending, contract);
+		}
+	}
+
+	private void pause() {
+		try {
+			Thread.sleep(retryDelayMs);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	// Même destinataire que les notifications dans l'application
@@ -139,20 +170,22 @@ public class DeadlineEmailReminderService {
 
 		if (daysLeft < 0) {
 			// Seul un préavis dépassé mérite encore un e-mail : la reconduction va s'appliquer
-			if (deadline.getType() != DeadlineType.NOTICE_PERIOD || !reminderLog.tryRegister(deadline.getId(), "EMAIL_OVERDUE" + suffix)) {
+			String overdueKind = "EMAIL_OVERDUE" + suffix;
+			if (deadline.getType() != DeadlineType.NOTICE_PERIOD || !reminderLog.tryRegister(deadline.getId(), overdueKind)) {
 				return null;
 			}
-			return new Pending(deadline, recipient, daysLeft);
+			return new Pending(deadline, recipient, daysLeft, overdueKind);
 		}
 
 		// Le jour de rappel franchi le plus proche : s'il a déjà été traité, les plus lointains l'ont été avant lui
 		Integer nearest = offsets.stream().filter(offset -> offset >= daysLeft).min(Integer::compare).orElse(null);
-		if (nearest == null || !reminderLog.tryRegister(deadline.getId(), "EMAIL_" + nearest + suffix)) {
+		String kind = nearest == null ? null : "EMAIL_" + nearest + suffix;
+		if (nearest == null || !reminderLog.tryRegister(deadline.getId(), kind)) {
 			return null;
 		}
 		// Jours de rappel plus lointains déjà franchis (échéance créée tardivement) : marqués, jamais envoyés
 		offsets.stream().filter(offset -> offset > nearest).forEach(offset -> reminderLog.tryRegister(deadline.getId(), "EMAIL_" + offset + suffix));
-		return new Pending(deadline, recipient, daysLeft);
+		return new Pending(deadline, recipient, daysLeft, kind);
 	}
 
 	private void send(Pending pending, Contract contract) {
