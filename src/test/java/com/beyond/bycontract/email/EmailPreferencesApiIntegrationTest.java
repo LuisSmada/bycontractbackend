@@ -74,14 +74,19 @@ class EmailPreferencesApiIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.emailNotifications").value(true))
 				.andExpect(jsonPath("$.weeklyDigest").value(true))
+				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(6))
 				.andExpect(jsonPath("$.reminderOffsetsDays[0]").value(60))
-				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(4));
+				.andExpect(jsonPath("$.reminderOffsetsDays[1]").value(30))
+				.andExpect(jsonPath("$.reminderOffsetsDays[2]").value(14))
+				.andExpect(jsonPath("$.reminderOffsetsDays[3]").value(7))
+				.andExpect(jsonPath("$.reminderOffsetsDays[4]").value(1))
+				.andExpect(jsonPath("$.reminderOffsetsDays[5]").value(0));
 	}
 
 	@Test
-	void patchIsPartialSortsAndDeduplicatesTheReminderDays() throws Exception {
+	void patchIsPartialAndSortsTheReminderDays() throws Exception {
 		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
-						.content("{ \"reminderOffsetsDays\": [1, 90, 90, 7], \"weeklyDigest\": false }"))
+						.content("{ \"reminderOffsetsDays\": [1, 90, 7], \"weeklyDigest\": false }"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.emailNotifications").value(true))
 				.andExpect(jsonPath("$.weeklyDigest").value(false))
@@ -89,6 +94,7 @@ class EmailPreferencesApiIntegrationTest {
 				.andExpect(jsonPath("$.reminderOffsetsDays[0]").value(90))
 				.andExpect(jsonPath("$.reminderOffsetsDays[2]").value(1));
 
+		// Les autres champs sont inchangés
 		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"emailNotifications\": false }"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.emailNotifications").value(false))
@@ -97,20 +103,52 @@ class EmailPreferencesApiIntegrationTest {
 
 		// Le même interrupteur que PATCH /users/{id}
 		mvc.perform(get("/api/v1/users/me/notification-preferences").cookie(cookie)).andExpect(jsonPath("$.emailNotifications").value(false));
-		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [] }"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(4));
+
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [30, 0] }"))
+				.andExpect(status().isOk());
+		mvc.perform(get("/api/v1/users/me/notification-preferences").cookie(cookie))
+				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(2))
+				.andExpect(jsonPath("$.reminderOffsetsDays[0]").value(30))
+				.andExpect(jsonPath("$.reminderOffsetsDays[1]").value(0));
 	}
 
 	@Test
-	void unauthorizedReminderDaysAndUnknownFieldsAreRejected() throws Exception {
+	void anEmptyListIsOnlyAcceptedWhileEmailsAreSwitchedOff() throws Exception {
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [] }"))
+				.andExpect(status().isBadRequest());
+
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+						.content("{ \"emailNotifications\": false, \"reminderOffsetsDays\": [] }"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.emailNotifications").value(false))
+				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(0));
+
+		// Réactiver les e-mails sans choisir de jour est refusé, et rien n'a changé
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"emailNotifications\": true }"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(get("/api/v1/users/me/notification-preferences").cookie(cookie)).andExpect(jsonPath("$.emailNotifications").value(false));
+
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+						.content("{ \"emailNotifications\": true, \"reminderOffsetsDays\": [7] }"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.emailNotifications").value(true))
+				.andExpect(jsonPath("$.reminderOffsetsDays.length()").value(1));
+	}
+
+	@Test
+	void unauthorizedDuplicateOrTooManyReminderDaysAndUnknownFieldsAreRejected() throws Exception {
 		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [5] }"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [7, 7, 30] }"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"reminderOffsetsDays\": [90, 60, 30, 14, 7, 3, 1, 0, 0] }"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(patch("/api/v1/users/me/notification-preferences").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"surprise\": true }"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(get("/api/v1/users/me/notification-preferences")).andExpect(status().isForbidden());
+
+		// Un refus ne change rien
+		mvc.perform(get("/api/v1/users/me/notification-preferences").cookie(cookie)).andExpect(jsonPath("$.reminderOffsetsDays.length()").value(6));
 	}
 
 	@Test

@@ -41,10 +41,10 @@ public class User {
 	private String calendarTokenHash;
 	// Récapitulatif du lundi ; null = activé
 	private Boolean weeklyDigest;
-	// Jours avant l'échéance où un rappel est envoyé, séparés par des virgules ("60,30,7,0") ; null = valeurs par défaut
+	// Jours avant l'échéance où un rappel est envoyé, séparés par des virgules ("60,30,14,7,1,0") ; null = valeurs par défaut, vide = aucun
 	private String reminderOffsets;
 
-	public static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(60, 30, 7, 0);
+	public static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(60, 30, 14, 7, 1, 0);
 	public static final Set<Integer> ALLOWED_REMINDER_OFFSETS = Set.of(90, 60, 30, 14, 7, 3, 1, 0);
 
 	public User() {
@@ -83,25 +83,44 @@ public class User {
 		return !Boolean.FALSE.equals(weeklyDigest);
 	}
 
+	// null = valeurs par défaut ; vide = aucun jour (autorisé seulement quand les e-mails sont désactivés)
 	public List<Integer> reminderOffsetsDays() {
-		if (reminderOffsets == null || reminderOffsets.isBlank()) {
+		if (reminderOffsets == null) {
 			return DEFAULT_REMINDER_OFFSETS;
+		}
+		if (reminderOffsets.isBlank()) {
+			return List.of();
 		}
 		return Arrays.stream(reminderOffsets.split(",")).map(String::trim).filter(part -> !part.isEmpty()).map(Integer::valueOf).toList();
 	}
 
 	/**
 	 * Préférences de notification ; null = inchangé. Les jours de rappel doivent faire partie des valeurs autorisées
-	 * (90, 60, 30, 14, 7, 3, 1, 0) ; ils sont dédoublonnés et triés du plus lointain au plus proche.
+	 * (90, 60, 30, 14, 7, 3, 1, 0), sans doublon ; ils sont triés du plus lointain au plus proche. Quand les e-mails sont
+	 * activés, au moins un jour de rappel est obligatoire. Tout est validé avant de modifier quoi que ce soit.
 	 */
 	public void updateNotificationPreferences(Boolean newEmailNotifications, Boolean newWeeklyDigest, List<Integer> newReminderOffsets) {
+		List<Integer> sortedOffsets = null;
 		if (newReminderOffsets != null) {
 			for (Integer offset : newReminderOffsets) {
 				if (offset == null || !ALLOWED_REMINDER_OFFSETS.contains(offset)) {
 					throw new IllegalArgumentException("Jour de rappel non autorisé : " + offset + " (valeurs possibles : 90, 60, 30, 14, 7, 3, 1, 0).");
 				}
 			}
-			this.reminderOffsets = newReminderOffsets.stream().distinct().sorted(Comparator.reverseOrder()).map(String::valueOf).collect(Collectors.joining(","));
+			if (newReminderOffsets.stream().distinct().count() != newReminderOffsets.size()) {
+				throw new IllegalArgumentException("Chaque jour de rappel ne peut être indiqué qu'une fois.");
+			}
+			sortedOffsets = newReminderOffsets.stream().sorted(Comparator.reverseOrder()).toList();
+		}
+
+		boolean finalEmailNotifications = newEmailNotifications != null ? newEmailNotifications : wantsEmailNotifications();
+		List<Integer> finalOffsets = sortedOffsets != null ? sortedOffsets : reminderOffsetsDays();
+		if (finalEmailNotifications && finalOffsets.isEmpty()) {
+			throw new IllegalArgumentException("Choisissez au moins un jour de rappel, ou désactivez les e-mails.");
+		}
+
+		if (sortedOffsets != null) {
+			this.reminderOffsets = sortedOffsets.stream().map(String::valueOf).collect(Collectors.joining(","));
 		}
 		if (newEmailNotifications != null) {
 			this.emailNotifications = newEmailNotifications;
