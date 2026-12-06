@@ -12,6 +12,8 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @Transactional
@@ -54,6 +56,11 @@ class ContractStatusSchedulerIntegrationTest {
 		return jdbc.queryForObject("SELECT contract_status FROM contracts WHERE id = ?", String.class, id);
 	}
 
+	private boolean archivedOf(UUID id) {
+		entityManager.flush();
+		return Boolean.TRUE.equals(jdbc.queryForObject("SELECT archived FROM contracts WHERE id = ?", Boolean.class, id));
+	}
+
 	@Test
 	void signedContractsBecomeActiveWhenEffectiveDateIsReached() {
 		UUID due = contract("SIGNED", TODAY, TODAY.plusYears(1), false);
@@ -63,6 +70,30 @@ class ContractStatusSchedulerIntegrationTest {
 
 		assertEquals("ACTIVE", statusOf(due));
 		assertEquals("SIGNED", statusOf(future));
+	}
+
+	@Test
+	void expiredContractsGoStraightToTheArchivesAndOthersStayOut() {
+		UUID expired = contract("ACTIVE", TODAY.minusYears(1), TODAY.minusDays(1), false);
+		UUID active = contract("ACTIVE", TODAY.minusYears(1), TODAY.plusDays(30), false);
+
+		scheduler.runFor(TODAY);
+
+		assertEquals("EXPIRED", statusOf(expired));
+		assertTrue(archivedOf(expired));
+		assertFalse(archivedOf(active));
+	}
+
+	@Test
+	void aContractWhoseAnnouncedEndHasPassedIsTerminatedAndArchived() {
+		UUID id = contract("ACTIVE", TODAY.minusYears(1), TODAY.plusMonths(6), false);
+		jdbc.update("UPDATE contracts SET termination_date = ? WHERE id = ?", TODAY.minusDays(1), id);
+		entityManager.clear();
+
+		scheduler.runFor(TODAY);
+
+		assertEquals("TERMINATED", statusOf(id));
+		assertTrue(archivedOf(id));
 	}
 
 	@Test

@@ -46,7 +46,8 @@ public class Contract {
 	private LocalDate nonRenewalNotifiedAt;
 	// Fin annoncée par une lettre de résiliation envoyée : le contrat passe à TERMINATED le lendemain de cette date
 	private LocalDate terminationDate;
-
+	// Motif saisi par l'utilisateur lors de la résiliation (500 caractères au plus)
+	private String terminationReason;
 
 	private static void validateDates(LocalDate effectiveDate, LocalDate expirationDate) {
 		if (effectiveDate != null && expirationDate != null && expirationDate.isBefore(effectiveDate)) {
@@ -126,6 +127,7 @@ public class Contract {
 				noticePeriodDays,
 				null,
 				renewalPeriodMonths,
+				null,
 				null,
 				null
 		);
@@ -227,6 +229,12 @@ public class Contract {
 
 		if (archive && !canBeArchived()) {
 			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être archivé.");
+		}
+		if (!archive && contractStatus == ContractStatus.EXPIRED) {
+			throw new ContractStateException("Un contrat expiré ne peut pas être désarchivé.");
+		}
+		if (!archive && contractStatus == ContractStatus.TERMINATED) {
+			throw new ContractStateException("Un contrat résilié ne peut pas être désarchivé.");
 		}
 
 		this.archived = archive;
@@ -386,12 +394,43 @@ public class Contract {
 		);
 	}
 
-	public void terminate() {
+	public static final int MAX_TERMINATION_REASON_LENGTH = 500;
+
+	/**
+	 * Mise à fin du contrat par l'utilisateur. Sans date, ou avec une date passée ou du jour, le contrat est résilié tout de suite
+	 * et archivé. Avec une date future, la fin est seulement programmée : le contrat reste en vigueur et la tâche quotidienne le
+	 * résilie le lendemain de cette date.
+	 *
+	 * @return true si le contrat est résilié maintenant, false si la fin est programmée
+	 */
+	public boolean terminate(LocalDate today, LocalDate requestedEndDate, String reason) {
 		if (contractStatus != ContractStatus.SIGNED && contractStatus != ContractStatus.ACTIVE) {
 			throw new ContractStateException("Seul un contrat signé ou actif peut être résilié.");
 		}
+		if (requestedEndDate != null && effectiveDate != null && requestedEndDate.isBefore(effectiveDate)) {
+			throw new IllegalArgumentException("La date de fin ne peut pas être antérieure à la date d'effet.");
+		}
+		String cleanReason = reason == null || reason.isBlank() ? null : reason.trim();
+		if (cleanReason != null && cleanReason.length() > MAX_TERMINATION_REASON_LENGTH) {
+			throw new IllegalArgumentException("Le motif ne peut pas dépasser " + MAX_TERMINATION_REASON_LENGTH + " caractères.");
+		}
+
+		this.terminationReason = cleanReason;
+		this.modifiedAt = LocalDateTime.now();
+
+		if (requestedEndDate != null && requestedEndDate.isAfter(today)) {
+			this.terminationDate = requestedEndDate;
+			return false;
+		}
 
 		this.contractStatus = ContractStatus.TERMINATED;
-		this.modifiedAt = LocalDateTime.now();
+		this.archived = true;
+		if (requestedEndDate != null) {
+			this.terminationDate = requestedEndDate;
+		} else if (this.terminationDate == null || this.terminationDate.isAfter(today)) {
+			// Une fin déjà annoncée plus tôt par une lettre est conservée ; sinon le contrat s'arrête aujourd'hui
+			this.terminationDate = today;
+		}
+		return true;
 	}
 }

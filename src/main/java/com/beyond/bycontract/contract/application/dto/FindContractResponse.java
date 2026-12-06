@@ -40,7 +40,9 @@ public record FindContractResponse(
 		// Date d'envoi de la lettre de non-reconduction (plus de reconduction tacite), null sinon
 		LocalDate nonRenewalNotifiedAt,
 		// Fin du contrat annoncée par une lettre de résiliation envoyée, null sinon
-		LocalDate terminationDate
+		LocalDate terminationDate,
+		// Motif saisi lors de la résiliation, null sinon
+		String terminationReason
 ) {
 	public record AuthorDto(
 			UUID id,

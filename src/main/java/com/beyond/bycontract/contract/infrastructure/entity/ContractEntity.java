@@ -85,6 +85,9 @@ public class ContractEntity {
 
 	@Column(name = "termination_date")
 	private LocalDate terminationDate;
+
+	@Column(name = "termination_reason", length = 500)
+	private String terminationReason;
 	//Montant du contract
 	@Column(precision = 12, scale = 2)
 	private BigDecimal value;

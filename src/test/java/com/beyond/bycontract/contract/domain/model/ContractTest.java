@@ -21,7 +21,7 @@ class ContractTest {
 		return new Contract(UUID.randomUUID(), "Contrat", ContractType.SERVICE, status,
 				UUID.randomUUID(), null, UUID.randomUUID(), null,
 				effectiveDate, effectiveDate.plusMonths(12), false, null,
-				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null, null, null);
+				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null, null, null, null);
 	}
 
 	private static Contract contractWith(ContractStatus status) {
@@ -163,6 +163,12 @@ class ContractTest {
 		Contract contract = contractWith(status);
 		contract.changeArchived(true);
 		assertTrue(contract.isArchived());
+	}
+
+	@Test
+	void anAbandonedDraftCanBeUnarchived() {
+		Contract contract = contractWith(ContractStatus.DRAFT);
+		contract.changeArchived(true);
 		contract.changeArchived(false);
 		assertFalse(contract.isArchived());
 	}
@@ -232,15 +238,70 @@ class ContractTest {
 	@Test
 	void terminateOnlyFromSignedOrActive() {
 		Contract active = contractWith(ContractStatus.ACTIVE);
-		active.terminate();
+		assertTrue(active.terminate(TODAY, null, null));
 		assertEquals(ContractStatus.TERMINATED, active.getContractStatus());
+		assertTrue(active.isArchived());
 
 		Contract signed = contractWith(ContractStatus.SIGNED);
-		signed.terminate();
+		signed.terminate(TODAY, null, null);
 		assertEquals(ContractStatus.TERMINATED, signed.getContractStatus());
 
 		for (ContractStatus status : new ContractStatus[]{ContractStatus.DRAFT, ContractStatus.AWAITING_SIGNATURE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
-			assertThrows(ContractStateException.class, contractWith(status)::terminate);
+			Contract contract = contractWith(status);
+			assertThrows(ContractStateException.class, () -> contract.terminate(TODAY, null, null));
 		}
+	}
+
+	@Test
+	void terminatingRecordsTodayAsTheEndDateUnlessAnEarlierOneWasAnnounced() {
+		Contract immediate = contractWith(ContractStatus.ACTIVE);
+		immediate.terminate(TODAY, null, null);
+		assertEquals(TODAY, immediate.getTerminationDate());
+
+		Contract announcedLater = contractWith(ContractStatus.ACTIVE);
+		announcedLater.scheduleTermination(TODAY.plusDays(30));
+		announcedLater.terminate(TODAY, null, null);
+		assertEquals(TODAY, announcedLater.getTerminationDate());
+
+		Contract announcedEarlier = contractWith(ContractStatus.ACTIVE);
+		announcedEarlier.scheduleTermination(TODAY.minusDays(3));
+		announcedEarlier.terminate(TODAY, null, null);
+		assertEquals(TODAY.minusDays(3), announcedEarlier.getTerminationDate());
+	}
+
+	@Test
+	void aPastOrCurrentEndDateTerminatesNowWhileAFutureOneOnlySchedulesTheEnd() {
+		Contract past = contractWith(ContractStatus.ACTIVE);
+		assertTrue(past.terminate(TODAY, TODAY.minusDays(2), "Faillite du prestataire"));
+		assertEquals(TODAY.minusDays(2), past.getTerminationDate());
+		assertEquals("Faillite du prestataire", past.getTerminationReason());
+		assertEquals(ContractStatus.TERMINATED, past.getContractStatus());
+
+		Contract future = contractWith(ContractStatus.ACTIVE);
+		assertFalse(future.terminate(TODAY, TODAY.plusDays(20), "  Fin de mission  "));
+		assertEquals(TODAY.plusDays(20), future.getTerminationDate());
+		assertEquals("Fin de mission", future.getTerminationReason());
+		assertEquals(ContractStatus.ACTIVE, future.getContractStatus());
+		assertFalse(future.isArchived());
+	}
+
+	@Test
+	void anEndDateBeforeTheEffectiveDateOrAReasonThatIsTooLongIsRefusedWithoutChangingAnything() {
+		Contract contract = contractWith(ContractStatus.ACTIVE);
+
+		assertThrows(IllegalArgumentException.class, () -> contract.terminate(TODAY, TODAY.minusDays(60), null));
+		assertThrows(IllegalArgumentException.class, () -> contract.terminate(TODAY, null, "x".repeat(501)));
+		assertEquals(ContractStatus.ACTIVE, contract.getContractStatus());
+		assertNull(contract.getTerminationDate());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = ContractStatus.class, names = {"EXPIRED", "TERMINATED"})
+	void aFinishedContractCannotBeUnarchived(ContractStatus status) {
+		Contract contract = contractWith(status);
+		contract.changeArchived(true);
+
+		assertThrows(ContractStateException.class, () -> contract.changeArchived(false));
+		assertTrue(contract.isArchived());
 	}
 }
