@@ -22,4 +22,12 @@ public class ReminderLogRepositoryAdapter implements ReminderLogRepository {
 				.executeUpdate();
 		return inserted > 0;
 	}
+
+	@Override
+	public void unregister(UUID deadlineId, String kind) {
+		em.createNativeQuery("DELETE FROM deadline_reminder_log WHERE deadline_id = :deadline AND kind = :kind")
+				.setParameter("deadline", deadlineId)
+				.setParameter("kind", kind)
+				.executeUpdate();
+	}
 }

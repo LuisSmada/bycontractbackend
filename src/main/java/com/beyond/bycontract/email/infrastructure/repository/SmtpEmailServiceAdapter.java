@@ -129,7 +129,7 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
         sendHtmlEmail(toEmail, "Vos échéances de la semaine (" + count + ") - BYCONTRACT", "weekly-digest", context, unsubscribeUrl);
     }
 
-    @Async
+    // Volontairement synchrone (pas de @Async) : l'appelant est le job quotidien et doit connaître l'échec pour retenter le rappel
     @Override
     public void sendDeadlineReminderEmail(String toEmail, String firstName, DeadlineReminder reminder, String unsubscribeUrl) {
         Context context = new Context();
