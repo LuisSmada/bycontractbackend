@@ -100,6 +100,8 @@ public class ContractStatusScheduler {
                 transaction.executeWithoutResult(status -> {
                     ContractEntity contract = jpaContractRepository.findById(id).orElseThrow();
                     contract.setContractStatus(ContractStatus.TERMINATED);
+                    // Un contrat résilié va directement aux archives
+                    contract.setArchived(true);
                     jpaContractRepository.save(contract);
                     deadlineSyncService.syncForContract(id);
                 });
@@ -122,6 +124,8 @@ public class ContractStatusScheduler {
                 transaction.executeWithoutResult(status -> {
                     ContractEntity contract = jpaContractRepository.findById(id).orElseThrow();
                     contract.setContractStatus(ContractStatus.EXPIRED);
+                    // Un contrat expiré va directement aux archives
+                    contract.setArchived(true);
                     jpaContractRepository.save(contract);
                     deadlineSyncService.syncForContract(id);
                 });

@@ -331,7 +331,8 @@ public class ContractService {
 				amendmentRepository.findOpenByContractId(contract.getId()).map(Amendment::getId).orElse(null),
 				signatureRequestRepository.findLatestByContractId(contract.getId()).map(SignatureRequest::getStatus).orElse(null),
 				contract.getNonRenewalNotifiedAt(),
-				contract.getTerminationDate()
+				contract.getTerminationDate(),
+				contract.getTerminationReason()
 		);
 	}
 
@@ -464,14 +465,26 @@ public class ContractService {
 
 	@Transactional
 	public FindContractResponse terminateContract(UUID idContract, UUID idRequester) {
+		return terminateContract(idContract, idRequester, null, null);
+	}
+
+	/**
+	 * Met fin au contrat. Sans date (ou avec une date passée ou du jour) : résilié et archivé tout de suite ;
+	 * avec une date future : la fin est programmée et la tâche quotidienne résilie le contrat le lendemain de cette date.
+	 */
+	@Transactional
+	public FindContractResponse terminateContract(UUID idContract, UUID idRequester, LocalDate endDate, String reason) {
 		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
 		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
 
-		amendmentService.prepareContractClosure(idContract);
-		contract.terminate();
+		LocalDate today = LocalDate.now(clock);
+		if (endDate == null || !endDate.isAfter(today)) {
+			amendmentService.prepareContractClosure(idContract);
+		}
+		contract.terminate(today, endDate, reason);
 
 		Contract terminated = repository.updateContract(contract);
-		// Les échéances système ouvertes sont clôturées
+		// Les échéances système ouvertes sont clôturées (fin immédiate) ou recalées sur la date de fin programmée
 		deadlineSyncService.syncForContract(idContract);
 
 		return buildFindContractResponse(terminated);

@@ -8,6 +8,7 @@ import com.beyond.bycontract.contract.application.dto.FindContractResponse;
 import com.beyond.bycontract.contract.application.dto.UpdateContractCommand;
 import com.beyond.bycontract.contract.application.service.ContractService;
 import com.beyond.bycontract.contract.presentation.dto.CreateContractRequest;
+import com.beyond.bycontract.contract.presentation.dto.TerminateContractRequest;
 import com.beyond.bycontract.contract.presentation.dto.UpdateContractRequest;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -85,8 +86,14 @@ public class ContractController {
 	}
 
 	@PostMapping("/{id}/terminate")
-	public FindContractResponse terminate(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
-		return service.terminateContract(id, currentUser.getId());
+	public FindContractResponse terminate(
+			@PathVariable UUID id,
+			@Valid @RequestBody(required = false) TerminateContractRequest request,
+			@AuthenticationPrincipal CustomUserDetails currentUser
+	) {
+		return request == null
+				? service.terminateContract(id, currentUser.getId())
+				: service.terminateContract(id, currentUser.getId(), request.terminationDate(), request.reason());
 	}
 
 	@PostMapping(value="/{id}/signature", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
