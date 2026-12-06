@@ -108,13 +108,17 @@ class PaymentMethodApiIntegrationTest {
 	void aCardOfAnotherCustomerIsForbidden() throws Exception {
 		when(gateway.getCardPaymentMethod("pm_other")).thenReturn(new CardPaymentMethod("pm_other", "cus_other", "visa", "4242"));
 
-		putCard("pm_other").andExpect(status().isForbidden());
+		putCard("pm_other")
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("PAYMENT_METHOD_NOT_OWNED"));
 		org.mockito.Mockito.verify(gateway, org.mockito.Mockito.never()).setDefaultPaymentMethod(any(), any(), any());
 	}
 
 	@Test
 	void bothRoutesRequireAuthentication() throws Exception {
-		mvc.perform(post("/api/v1/subscriptions/setup-intent")).andExpect(status().isForbidden());
+		// Sans session : 403 sans corps, donc sans code
+		mvc.perform(post("/api/v1/subscriptions/setup-intent")).andExpect(status().isForbidden())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
 		mvc.perform(put("/api/v1/subscriptions/payment-method").contentType(MediaType.APPLICATION_JSON).content("{ \"paymentMethodId\": \"pm_1\" }"))
 				.andExpect(status().isForbidden());
 	}
