@@ -108,11 +108,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return build(HttpStatus.FORBIDDEN, "Compte en lecture seule", ex.getMessage(), "SUBSCRIPTION_READ_ONLY");
 	}
 
-	// ***** 402 : paiement refusé ********
+	// ***** 400 : paiement refusé par la banque (jamais 402, réservé par le front aux comptes en lecture seule) ********
 
 	@ExceptionHandler(PaymentFailedException.class)
 	ResponseEntity<ErrorResponse> handlePaymentFailed(PaymentFailedException ex) {
-		return build(HttpStatus.PAYMENT_REQUIRED, "Paiement refusé", ex.getMessage(), "PAYMENT_FAILED");
+		return build(HttpStatus.BAD_REQUEST, "Paiement refusé", ex.getMessage(), "PAYMENT_FAILED");
 	}
 
 	// ***** 409 : conflit avec l'état actuel ********
