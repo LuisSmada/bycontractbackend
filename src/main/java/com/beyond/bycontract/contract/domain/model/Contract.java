@@ -433,4 +433,15 @@ public class Contract {
 		}
 		return true;
 	}
+
+	/** Annule une fin programmée : tant que la date de fin n'est pas dépassée, le contrat reste en vigueur. */
+	public void cancelScheduledTermination(LocalDate today) {
+		assertInForce("annuler une fin programmée");
+		if (terminationDate == null || terminationDate.isBefore(today)) {
+			throw new ContractStateException("Ce contrat n'a pas de fin programmée à annuler.");
+		}
+		this.terminationDate = null;
+		this.terminationReason = null;
+		this.modifiedAt = LocalDateTime.now();
+	}
 }
