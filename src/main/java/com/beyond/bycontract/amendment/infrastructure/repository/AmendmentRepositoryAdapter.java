@@ -109,6 +109,11 @@ public class AmendmentRepositoryAdapter implements AmendmentRepository {
 	}
 
 	@Override
+	public List<Amendment> findAppliedBetween(UUID ownerId, java.time.LocalDateTime from, java.time.LocalDateTime to) {
+		return jpaRepository.findAppliedBetween(ownerId, AmendmentStatus.APPLIED, from, to).stream().map(this::toDomain).toList();
+	}
+
+	@Override
 	public void deleteById(UUID id) {
 		jpaRepository.deleteById(id);
 	}

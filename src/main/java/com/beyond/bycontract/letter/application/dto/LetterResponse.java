@@ -2,6 +2,7 @@ package com.beyond.bycontract.letter.application.dto;
 
 import com.beyond.bycontract.letter.domain.model.LetterKind;
 import com.beyond.bycontract.letter.domain.model.LetterStatus;
+import com.beyond.bycontract.letter.domain.model.SendingMethod;
 import com.beyond.bycontract.signature.application.dto.SignatureRequestResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -32,6 +33,9 @@ public record LetterResponse(
 		List<String> warnings,
 		String disclaimer,
 		boolean hasSignedPdf,
+		// Envoi confirmé par l'utilisateur (statut SENT) : date et mode, null sinon
+		LocalDate sentAt,
+		SendingMethod sentMethod,
 		// Dernière demande de signature de cette lettre, null si aucune
 		SignatureRequestResponse signature,
 		LocalDateTime createdAt,

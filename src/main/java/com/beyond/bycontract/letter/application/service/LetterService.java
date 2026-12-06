@@ -6,12 +6,17 @@ import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
 import com.beyond.bycontract.deadline.application.service.DeadlineLinkService;
+import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
+import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
 import com.beyond.bycontract.letter.application.dto.CreateLetterCommand;
 import com.beyond.bycontract.letter.application.dto.LetterResponse;
 import com.beyond.bycontract.letter.domain.model.Letter;
 import com.beyond.bycontract.letter.domain.model.LetterKind;
 import com.beyond.bycontract.letter.domain.model.LetterStatus;
+import com.beyond.bycontract.letter.domain.model.SendingMethod;
 import com.beyond.bycontract.letter.domain.repository.LetterRepository;
 import com.beyond.bycontract.letter.infrastructure.pdf.LetterPdfRenderer;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
@@ -35,6 +40,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -54,6 +60,8 @@ public class LetterService {
 
 	private final LetterRepository letterRepository;
 	private final DeadlineLinkService deadlineLinkService;
+	private final DeadlineSyncService deadlineSyncService;
+	private final DeadlineEventService deadlineEventService;
 	private final ContractRepository contractRepository;
 	private final ContractCounterpartyResolver counterpartyResolver;
 	private final UserRepository userRepository;
@@ -107,7 +115,12 @@ public class LetterService {
 
 		Letter letter = Letter.create(contractId, deadlineId, idRequester, command.kind(), generated.title(), generated.body(), generated.plainText(),
 				letterDate, noticeDeadline, endDate, LocalDateTime.now(clock));
-		return toResponse(letterRepository.save(letter), contract);
+		Letter saved = letterRepository.save(letter);
+		if (deadlineId != null) {
+			deadlineEventService.record(deadlineId, idRequester, DeadlineEventType.LETTER_CREATED,
+					(command.kind() == LetterKind.NON_RENEWAL ? "Lettre de non-reconduction créée." : "Lettre de résiliation créée."));
+		}
+		return toResponse(saved, contract);
 	}
 
 	@Transactional(readOnly = true)
@@ -139,19 +152,74 @@ public class LetterService {
 		letterRepository.deleteById(idLetter);
 	}
 
-	/** Lettre signée : le PDF signé ; sinon le brouillon généré à la volée. */
+	/** Lettre signée ou envoyée : le PDF signé ; sinon le brouillon généré à la volée. */
 	@Transactional(readOnly = true)
 	public LetterPdf pdf(UUID idLetter, UUID idRequester) {
 		Letter letter = loadOwnedLetter(idLetter, idRequester);
 
 		byte[] content = null;
-		if (letter.getStatus() == LetterStatus.SIGNED && letter.getSignedPdfKey() != null) {
+		if ((letter.getStatus() == LetterStatus.SIGNED || letter.getStatus() == LetterStatus.SENT) && letter.getSignedPdfKey() != null) {
 			content = storageService.downloadBytes(letter.getSignedPdfKey()).map(S3StorageService.S3ObjectContent::content).orElse(null);
 		}
 		if (content == null) {
 			content = pdfRenderer.render(letter.getTitle(), letter.getBody(), letter.getPlainText());
 		}
 		return new LetterPdf(content, filename(letter));
+	}
+
+	/**
+	 * L'utilisateur confirme que la lettre a été envoyée (par défaut aujourd'hui). Envoyée dans les délais, elle produit ses effets :
+	 * <ul>
+	 *   <li>non-reconduction : plus de reconduction tacite, les échéances de reconduction et de préavis sont closes (NOT_RENEWED)
+	 *   et le contrat expirera à sa date de fin ;</li>
+	 *   <li>résiliation : les mêmes échéances sont closes (TERMINATED) et le contrat prendra fin à la date annoncée.</li>
+	 * </ul>
+	 * Envoyée après la date limite du préavis, elle est enregistrée mais rien n'est clos : un avertissement l'indique.
+	 */
+	@Transactional
+	public LetterResponse markSent(UUID idLetter, UUID idRequester, LocalDate sentAt, SendingMethod method) {
+		Letter letter = loadOwnedLetter(idLetter, idRequester);
+		Contract contract = loadContract(letter);
+		contract.assertCanReceiveLetterEffects();
+
+		LocalDate today = LocalDate.now(clock);
+		LocalDate effectiveSentAt = sentAt != null ? sentAt : today;
+		if (effectiveSentAt.isAfter(today)) {
+			throw new IllegalArgumentException("La date d'envoi ne peut pas être dans le futur.");
+		}
+
+		letter.markSent(effectiveSentAt, method, LocalDateTime.now(clock));
+		Letter saved = letterRepository.save(letter);
+
+		Set<UUID> closed = Set.of();
+		if (!saved.wasSentLate()) {
+			closed = applyEffects(saved, contract, idRequester);
+		}
+		if (saved.getDeadlineId() != null && !closed.contains(saved.getDeadlineId())) {
+			String sentOn = DATE.format(saved.getSentAt());
+			deadlineEventService.record(saved.getDeadlineId(), idRequester, DeadlineEventType.LETTER_SENT, saved.wasSentLate()
+					? "Lettre envoyée le " + sentOn + ", après la date limite du préavis : l'échéance reste ouverte."
+					: "Lettre envoyée le " + sentOn + ".");
+		}
+		return toResponse(saved, contract);
+	}
+
+	private Set<UUID> applyEffects(Letter letter, Contract contract, UUID idRequester) {
+		String sentOn = DATE.format(letter.getSentAt());
+		Set<UUID> closed;
+		if (letter.getKind() == LetterKind.NON_RENEWAL) {
+			contract.markNonRenewalNotified(letter.getSentAt());
+			closed = deadlineSyncService.closeRenewalAndNoticeDeadlines(contract.getId(), DeadlineOutcome.NOT_RENEWED, idRequester,
+					"Lettre de non-reconduction envoyée le " + sentOn + ".", letter.getId());
+		} else {
+			contract.scheduleTermination(letter.getEndDate());
+			closed = deadlineSyncService.closeRenewalAndNoticeDeadlines(contract.getId(), DeadlineOutcome.TERMINATED, idRequester,
+					"Lettre de résiliation envoyée le " + sentOn + ".", letter.getId());
+		}
+		contractRepository.updateContract(contract);
+		// Remplace la reconduction par l'expiration (ou la fin annoncée) dans les échéances du contrat
+		deadlineSyncService.syncForContract(contract.getId());
+		return closed;
 	}
 
 	@Transactional
@@ -228,6 +296,8 @@ public class LetterService {
 				warnings(letter, contract, daysUntil),
 				DISCLAIMER,
 				letter.getSignedPdfKey() != null,
+				letter.getSentAt(),
+				letter.getSentMethod(),
 				signatureService.getLatestLetterRequest(letter.getId()).orElse(null),
 				letter.getCreatedAt(),
 				letter.getModifiedAt()
@@ -236,6 +306,19 @@ public class LetterService {
 
 	static List<String> warnings(Letter letter, Contract contract, Long daysUntilNoticeDeadline) {
 		List<String> warnings = new ArrayList<>();
+
+		if (letter.getStatus() == LetterStatus.SENT) {
+			if (letter.wasSentLate()) {
+				warnings.add("Cette lettre a été envoyée le " + DATE.format(letter.getSentAt()) + ", après la date limite du préavis ("
+						+ DATE.format(letter.getNoticeDeadline()) + ") : les échéances du contrat restent ouvertes et le contrat risque d'être reconduit. "
+						+ "Vérifiez les conditions de votre contrat.");
+			}
+			return warnings;
+		}
+		if (letter.getStatus() == LetterStatus.SIGNED) {
+			warnings.add("Lettre signée : envoyez-la au cocontractant, puis confirmez l'envoi pour clore les échéances concernées.");
+			return warnings;
+		}
 
 		if (letter.getStatus() == LetterStatus.DRAFT && letter.getPlainText() != null && PLACEHOLDER.matcher(letter.getPlainText()).find()) {
 			warnings.add("Complétez les champs entre crochets avant d'envoyer la lettre.");

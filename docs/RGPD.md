@@ -14,11 +14,11 @@ Ce document décrit comment le backend traite les données personnelles. Il sert
 | Compte : nom, prénom, email, mot de passe (haché BCrypt) | Fournir le service, authentifier | Contrat | Jusqu'à la suppression du compte |
 | Preuve d'acceptation des CGU (date, version) | Prouver le consentement | Obligation légale / intérêt légitime | Jusqu'à la suppression du compte |
 | Abonnement : statut, plan, marque et 4 derniers chiffres de la carte | Facturation | Contrat | Jusqu'à la suppression du compte |
-| Entreprises, tiers particuliers, modèles, contrats, échéances, notifications | Gestion des contrats | Contrat | Jusqu'à suppression par l'utilisateur ou du compte (notifications : 365 jours) |
+| Entreprises, tiers particuliers, modèles, contrats, échéances, journal de traitement des échéances (qui a fait quoi, quand), notifications | Gestion des contrats | Contrat | Jusqu'à suppression par l'utilisateur ou du compte (notifications : 365 jours) |
 | Demandes de signature (email, nom des signataires), PDF signé, journal d'audit | Signature électronique | Contrat | Avec le contrat |
 | Lettres de non-reconduction / résiliation (texte, destinataire, PDF signé) | Aide à la résiliation | Contrat | Avec le contrat ; brouillons supprimables par l'utilisateur |
 | Avenants (texte, conditions modifiées avant/après, PDF signé) et historique des versions | Faire évoluer un contrat signé | Contrat | Avec le contrat ; brouillons supprimables par l'utilisateur |
-| Préférence d'emails (`emailNotifications`) et récapitulatif hebdomadaire du lundi | Prévenir des échéances | Contrat (service demandé) ; désactivable | Jusqu'à la suppression du compte |
+| Préférence d'emails (`emailNotifications`), rappels d'échéance par e-mail (jours choisis, `reminderOffsetsDays`) et récapitulatif hebdomadaire du lundi (`weeklyDigest`) | Prévenir des échéances | Contrat (service demandé) ; désactivable, avec lien de désinscription dans chaque e-mail | Jusqu'à la suppression du compte |
 | Hash du jeton du flux calendrier | Abonnement à l'agenda | Contrat | Jusqu'à révocation ou suppression du compte |
 | Inscription en attente (email, code OTP haché) | Vérifier l'email | Contrat | 10 minutes, purge quotidienne |
 | Jeton de réinitialisation du mot de passe (haché SHA-256) | Récupération de compte | Contrat | 15 minutes, purge quotidienne |

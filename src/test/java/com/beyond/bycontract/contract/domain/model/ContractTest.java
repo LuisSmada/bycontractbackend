@@ -21,7 +21,7 @@ class ContractTest {
 		return new Contract(UUID.randomUUID(), "Contrat", ContractType.SERVICE, status,
 				UUID.randomUUID(), null, UUID.randomUUID(), null,
 				effectiveDate, effectiveDate.plusMonths(12), false, null,
-				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null);
+				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null, null, null);
 	}
 
 	private static Contract contractWith(ContractStatus status) {

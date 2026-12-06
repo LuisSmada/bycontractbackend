@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -34,6 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class DeadlineApiIntegrationTest {
+
+	// L'application raisonne en heure de Paris, quel que soit le fuseau du serveur de test
+	private static final LocalDate PARIS_TODAY = LocalDate.now(ZoneId.of("Europe/Paris"));
 
 	@Autowired
 	private MockMvc mvc;
@@ -147,6 +151,40 @@ class DeadlineApiIntegrationTest {
 	}
 
 	@Test
+	void theJournalAndTheImpactCounterAreExposed() throws Exception {
+		String id = noticeId();
+		mvc.perform(patch("/api/v1/deadlines/" + id).cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+						.content("{ \"status\": \"DONE\", \"outcome\": \"NOT_RENEWED\" }"))
+				.andExpect(status().isOk());
+
+		mvc.perform(get("/api/v1/deadlines/" + id + "/events").cookie(cookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].type").value("CREATED"))
+				.andExpect(jsonPath("$[0].actor").isEmpty())
+				.andExpect(jsonPath("$[1].type").value("CLOSED"))
+				.andExpect(jsonPath("$[1].actor.firstName").value("Ada"))
+				.andExpect(jsonPath("$[1].detail").isNotEmpty())
+				.andExpect(jsonPath("$[1].at").isNotEmpty());
+		mvc.perform(get("/api/v1/deadlines/" + UUID.randomUUID() + "/events").cookie(cookie)).andExpect(status().isNotFound());
+
+		mvc.perform(get("/api/v1/deadlines/impact").cookie(cookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.handledInTime").value(1))
+				.andExpect(jsonPath("$.byOutcome.NOT_RENEWED").value(1))
+				.andExpect(jsonPath("$.amountConcerned.notRenewed").value(12000.0))
+				.andExpect(jsonPath("$.amountConcerned.renegotiated").value(0))
+				.andExpect(jsonPath("$.amountConcerned.missed").value(0))
+				.andExpect(jsonPath("$.renegotiatedReduction").value(0))
+				.andExpect(jsonPath("$.evidence.declared").value(1))
+				.andExpect(jsonPath("$.evidence.verified").value(0))
+				.andExpect(jsonPath("$.period.to").value(PARIS_TODAY.toString()));
+		mvc.perform(get("/api/v1/deadlines/impact?period=ALL").cookie(cookie)).andExpect(status().isOk()).andExpect(jsonPath("$.period.from").isEmpty());
+		mvc.perform(get("/api/v1/deadlines/impact?period=90D").cookie(cookie)).andExpect(status().isOk());
+		mvc.perform(get("/api/v1/deadlines/impact?period=MONTH").cookie(cookie)).andExpect(status().isBadRequest());
+	}
+
+	@Test
 	void urgencyFilterAndLinkedDocumentIdAreAcceptedByTheApi() throws Exception {
 		assertEquals(0, list("?urgency=OVERDUE").size());
 		assertTrue(list("?urgency=LATER").size() + list("?urgency=UPCOMING").size() + list("?urgency=URGENT").size() == 2);
@@ -170,5 +208,22 @@ class DeadlineApiIntegrationTest {
 		assertEquals("LETTER_DRAFT", notice.get("workflowState").asText());
 		assertEquals("NON_RENEWAL", notice.get("letter").get("kind").asText());
 		assertEquals("DRAFT", notice.get("letter").get("status").asText());
+
+		// Confirmer l'envoi : corps facultatif, la lettre passe à SENT et l'échéance de préavis est close
+		String letterId = notice.get("letter").get("id").asText();
+		mvc.perform(post("/api/v1/letters/" + letterId + "/sent").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+						.content("{ \"sentAt\": \"" + PARIS_TODAY + "\", \"sentMethod\": \"REGISTERED_LETTER\" }"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("SENT"))
+				.andExpect(jsonPath("$.sentAt").value(PARIS_TODAY.toString()))
+				.andExpect(jsonPath("$.sentMethod").value("REGISTERED_LETTER"));
+		mvc.perform(get("/api/v1/contracts/" + contract).cookie(cookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.nonRenewalNotifiedAt").value(PARIS_TODAY.toString()))
+				.andExpect(jsonPath("$.terminationDate").isEmpty());
+		mvc.perform(post("/api/v1/letters/" + letterId + "/sent").cookie(cookie)).andExpect(status().isConflict());
+		mvc.perform(post("/api/v1/letters/" + letterId + "/sent").cookie(cookie).contentType(MediaType.APPLICATION_JSON).content("{ \"sentAt\": \"2999-01-01\" }"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/api/v1/letters/" + UUID.randomUUID() + "/sent").cookie(cookie)).andExpect(status().isNotFound());
 	}
 }

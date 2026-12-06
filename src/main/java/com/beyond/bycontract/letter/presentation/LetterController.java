@@ -3,6 +3,7 @@ package com.beyond.bycontract.letter.presentation;
 import com.beyond.bycontract.letter.application.dto.LetterResponse;
 import com.beyond.bycontract.letter.application.service.LetterService;
 import com.beyond.bycontract.letter.presentation.dto.CreateLetterRequest;
+import com.beyond.bycontract.letter.presentation.dto.MarkLetterSentRequest;
 import com.beyond.bycontract.letter.presentation.dto.SendLetterSignatureRequest;
 import com.beyond.bycontract.letter.presentation.dto.UpdateLetterRequest;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
@@ -91,5 +92,15 @@ public class LetterController {
 	@PostMapping("/letters/{id}/signature-requests/cancel")
 	public LetterResponse cancelSignature(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
 		return service.cancelSignature(id, currentUser.getId());
+	}
+
+	// L'utilisateur confirme l'envoi de la lettre : envoyée dans les délais, elle clôt les échéances de reconduction et de préavis
+	@PostMapping("/letters/{id}/sent")
+	public LetterResponse markSent(
+			@PathVariable UUID id,
+			@Valid @RequestBody(required = false) MarkLetterSentRequest request,
+			@AuthenticationPrincipal CustomUserDetails currentUser
+	) {
+		return service.markSent(id, currentUser.getId(), request == null ? null : request.sentAt(), request == null ? null : request.sendingMethod());
 	}
 }

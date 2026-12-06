@@ -33,6 +33,10 @@ public interface JpaAmendmentRepository extends JpaRepository<AmendmentEntity, U
 	@Query("SELECT a.contractId, a.id FROM AmendmentEntity a WHERE a.contractId IN :ids AND a.status <> :status")
 	List<Object[]> findOpenIds(@Param("ids") Collection<UUID> ids, @Param("status") AmendmentStatus status);
 
+	@Query("SELECT a FROM AmendmentEntity a WHERE a.ownerId = :owner AND a.status = :status AND a.appliedAt >= :from AND a.appliedAt < :to")
+	List<AmendmentEntity> findAppliedBetween(@Param("owner") UUID owner, @Param("status") AmendmentStatus status,
+											 @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to);
+
 	void deleteByContractId(UUID contractId);
 
 	List<AmendmentEntity> findByDeadlineIdInOrderByCreatedAtDesc(Collection<UUID> deadlineIds);

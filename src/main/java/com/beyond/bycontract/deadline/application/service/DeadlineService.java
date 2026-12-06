@@ -16,6 +16,7 @@ import com.beyond.bycontract.deadline.application.dto.DeadlineSummaryResponse;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
 import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.deadline.domain.model.DeadlineUrgency;
@@ -71,6 +72,7 @@ public class DeadlineService {
 	private final UserRepository userRepository;
 	private final LetterRepository letterRepository;
 	private final AmendmentRepository amendmentRepository;
+	private final DeadlineEventService events;
 	private final Clock clock;
 
 	@Transactional(readOnly = true)
@@ -208,7 +210,31 @@ public class DeadlineService {
 
 		Deadline deadline = Deadline.custom(contractId, contract.getIdAuthor(), input.title(), input.dueDate(), input.reminderDate(),
 				LocalDate.now(clock), LocalDateTime.now(clock));
-		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
+		Deadline created = deadlineRepository.save(deadline);
+		events.record(created.getId(), idRequester, DeadlineEventType.CREATED, "Échéance personnalisée créée pour le " + created.getDueDate() + ".");
+		return toResponses(List.of(created)).get(0);
+	}
+
+	private record Snapshot(DeadlineStatus status, DeadlineOutcome outcome, LocalDate dueDate) {
+		static Snapshot of(Deadline deadline) {
+			return new Snapshot(deadline.getStatus(), deadline.getOutcome(), deadline.getDueDate());
+		}
+	}
+
+	// Journalise ce que l'action de l'utilisateur a changé sur l'échéance
+	private void recordChanges(Snapshot before, Deadline after, UUID actor) {
+		if (!before.dueDate().equals(after.getDueDate())) {
+			events.record(after.getId(), actor, DeadlineEventType.RECALCULATED,
+					"Date d'échéance modifiée : du " + before.dueDate() + " au " + after.getDueDate() + ".");
+		}
+		boolean wasOpen = before.status() == DeadlineStatus.OPEN;
+		if (!wasOpen && after.isOpen()) {
+			events.record(after.getId(), actor, DeadlineEventType.REOPENED, "Échéance rouverte.");
+		} else if (!after.isOpen() && (wasOpen || before.status() != after.getStatus() || before.outcome() != after.getOutcome())) {
+			String note = after.getCompletionNote() == null ? "" : " — " + after.getCompletionNote();
+			events.record(after.getId(), actor, DeadlineEventType.CLOSED,
+					(wasOpen ? "Clôturée" : "Clôture modifiée") + " : " + after.getStatus() + " / " + after.getOutcome() + note);
+		}
 	}
 
 	/**
@@ -218,6 +244,7 @@ public class DeadlineService {
 	@Transactional
 	public DeadlineResponse update(UUID idDeadline, UUID idRequester, DeadlineInput input) {
 		Deadline deadline = loadOwnedDeadline(idDeadline, idRequester);
+		Snapshot before = Snapshot.of(deadline);
 		assertAssigneeIsOwner(input.assigneeId(), deadline.getOwnerId());
 		LocalDateTime now = LocalDateTime.now(clock);
 
@@ -266,7 +293,14 @@ public class DeadlineService {
 			}
 		}
 
-		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
+		return toResponses(List.of(saved(deadline, before, idRequester))).get(0);
+	}
+
+	// Enregistre l'échéance puis journalise ce qui a changé
+	private Deadline saved(Deadline deadline, Snapshot before, UUID actor) {
+		Deadline saved = deadlineRepository.save(deadline);
+		recordChanges(before, saved, actor);
+		return saved;
 	}
 
 	@Transactional
@@ -278,8 +312,9 @@ public class DeadlineService {
 	@Transactional
 	public DeadlineResponse complete(UUID idDeadline, UUID idRequester, DeadlineOutcome outcome, String note) {
 		Deadline deadline = loadOwnedDeadline(idDeadline, idRequester);
+		Snapshot before = Snapshot.of(deadline);
 		deadline.complete(idRequester, outcome == null ? DeadlineOutcome.OTHER : outcome, note, LocalDateTime.now(clock));
-		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
+		return toResponses(List.of(saved(deadline, before, idRequester))).get(0);
 	}
 
 	@Transactional
@@ -289,12 +324,16 @@ public class DeadlineService {
 			return toResponses(List.of(deadline)).get(0);
 		}
 
+		Snapshot before = Snapshot.of(deadline);
 		assertReopenable(deadline);
 		deadline.reopen(LocalDateTime.now(clock));
-		return toResponses(List.of(deadlineRepository.save(deadline))).get(0);
+		return toResponses(List.of(saved(deadline, before, idRequester))).get(0);
 	}
 
 	private void assertReopenable(Deadline deadline) {
+		if (deadline.isClosedByLetter()) {
+			throw new ConflictException("Cette échéance a été close par l'envoi d'une lettre : un envoi est définitif, elle ne peut pas être rouverte.");
+		}
 		if (!deadline.isClosedManually()) {
 			throw new ConflictException("Une échéance clôturée automatiquement ne peut pas être rouverte.");
 		}
@@ -430,6 +469,7 @@ public class DeadlineService {
 				case DRAFT -> DeadlineWorkflowState.LETTER_DRAFT;
 				case AWAITING_SIGNATURE -> DeadlineWorkflowState.LETTER_AWAITING_SIGNATURE;
 				case SIGNED -> DeadlineWorkflowState.LETTER_SIGNED;
+				case SENT -> DeadlineWorkflowState.LETTER_SENT;
 			};
 		}
 		if (amendment != null) {

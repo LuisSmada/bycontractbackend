@@ -42,6 +42,10 @@ public class Contract {
 	private LocalDate signedAt;
 	// Durée d'une reconduction tacite en mois (1 à 120) ; null sans reconduction automatique
 	private Integer renewalPeriodMonths;
+	// Date d'envoi de la lettre de non-reconduction : la reconduction tacite ne s'applique plus, le contrat prend fin à expirationDate
+	private LocalDate nonRenewalNotifiedAt;
+	// Fin annoncée par une lettre de résiliation envoyée : le contrat passe à TERMINATED le lendemain de cette date
+	private LocalDate terminationDate;
 
 
 	private static void validateDates(LocalDate effectiveDate, LocalDate expirationDate) {
@@ -121,7 +125,9 @@ public class Contract {
 				false,
 				noticePeriodDays,
 				null,
-				renewalPeriodMonths
+				renewalPeriodMonths,
+				null,
+				null
 		);
 	}
 
@@ -318,8 +324,40 @@ public class Contract {
 		this.noticePeriodDays = after.noticePeriodDays();
 		this.autoRenew = after.autoRenew();
 		this.renewalPeriodMonths = after.renewalPeriodMonths();
+		// Une nouvelle date de fin ouvre un nouveau cycle : la non-reconduction annoncée pour l'ancien ne vaut plus
+		if (!java.util.Objects.equals(before.expirationDate(), after.expirationDate())) {
+			this.nonRenewalNotifiedAt = null;
+		}
 		this.modifiedAt = LocalDateTime.now();
 		return before;
+	}
+
+	/**
+	 * Lettre de non-reconduction envoyée dans les délais : plus de reconduction tacite, le contrat expire à sa date de fin.
+	 * Opération du serveur : le verrouillage des contrats signés ne s'applique pas.
+	 */
+	public void markNonRenewalNotified(LocalDate sentAt) {
+		assertInForce("notifier une non-reconduction");
+		this.nonRenewalNotifiedAt = sentAt;
+		this.modifiedAt = LocalDateTime.now();
+	}
+
+	/** Lettre de résiliation envoyée dans les délais : le contrat prendra fin à cette date. */
+	public void scheduleTermination(LocalDate endDate) {
+		assertInForce("programmer une résiliation");
+		this.terminationDate = endDate;
+		this.modifiedAt = LocalDateTime.now();
+	}
+
+	// Confirmer l'envoi d'une lettre n'a de sens que pour un contrat en vigueur
+	public void assertCanReceiveLetterEffects() {
+		assertInForce("faire l'objet d'une lettre de non-reconduction ou de résiliation envoyée");
+	}
+
+	private void assertInForce(String action) {
+		if (archived || (contractStatus != ContractStatus.SIGNED && contractStatus != ContractStatus.ACTIVE)) {
+			throw new ContractStateException("Seul un contrat signé ou actif et non archivé peut " + action + ".");
+		}
 	}
 
 	// Mêmes règles que update() : toutes les validations passent avant toute mutation

@@ -38,6 +38,8 @@ public class LetterRepositoryAdapter implements LetterRepository {
 		entity.setEndDate(letter.getEndDate());
 		entity.setStatus(letter.getStatus());
 		entity.setSignedPdfKey(letter.getSignedPdfKey());
+		entity.setSentAt(letter.getSentAt());
+		entity.setSentMethod(letter.getSentMethod());
 		entity.setCreatedAt(letter.getCreatedAt());
 		entity.setModifiedAt(letter.getModifiedAt());
 
@@ -97,6 +99,8 @@ public class LetterRepositoryAdapter implements LetterRepository {
 				entity.getEndDate(),
 				entity.getStatus(),
 				entity.getSignedPdfKey(),
+				entity.getSentAt(),
+				entity.getSentMethod(),
 				entity.getCreatedAt(),
 				entity.getModifiedAt()
 		);

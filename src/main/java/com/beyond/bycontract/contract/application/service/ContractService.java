@@ -143,6 +143,8 @@ public class ContractService {
 				savedContract.getRenewalPeriodMonths(),
 				0,
 				null,
+				null,
+				null,
 				null
 		);
 
@@ -249,7 +251,9 @@ public class ContractService {
 					contract.getRenewalPeriodMonths(),
 					amendmentCounts.getOrDefault(contract.getId(), 0L).intValue(),
 					openAmendments.get(contract.getId()),
-					signatureStatuses.get(contract.getId())
+					signatureStatuses.get(contract.getId()),
+					contract.getNonRenewalNotifiedAt(),
+					contract.getTerminationDate()
 			);
 		}).toList();
 	}
@@ -325,7 +329,9 @@ public class ContractService {
 				contract.getRenewalPeriodMonths(),
 				(int) amendmentRepository.countAppliedByContractId(contract.getId()),
 				amendmentRepository.findOpenByContractId(contract.getId()).map(Amendment::getId).orElse(null),
-				signatureRequestRepository.findLatestByContractId(contract.getId()).map(SignatureRequest::getStatus).orElse(null)
+				signatureRequestRepository.findLatestByContractId(contract.getId()).map(SignatureRequest::getStatus).orElse(null),
+				contract.getNonRenewalNotifiedAt(),
+				contract.getTerminationDate()
 		);
 	}
 

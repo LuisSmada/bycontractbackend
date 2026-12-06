@@ -34,6 +34,9 @@ public interface AmendmentRepository {
 	// Avenants signés dont la date d'effet est atteinte
 	List<Amendment> findDue(LocalDate today);
 
+	// Avenants de l'utilisateur appliqués entre from (inclus) et to (exclu)
+	List<Amendment> findAppliedBetween(UUID ownerId, java.time.LocalDateTime from, java.time.LocalDateTime to);
+
 	void deleteById(UUID id);
 
 	void deleteByContractId(UUID contractId);

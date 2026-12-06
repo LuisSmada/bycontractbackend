@@ -39,4 +39,7 @@ public interface DeadlineRepository {
 	void deleteById(UUID id);
 
 	void deleteByContractId(UUID contractId);
+
+	// Échéances de l'utilisateur closes en DONE entre from (inclus) et to (exclu)
+	List<Deadline> findDoneBetween(UUID ownerId, java.time.LocalDateTime from, java.time.LocalDateTime to);
 }

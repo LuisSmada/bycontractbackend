@@ -1,6 +1,9 @@
 package com.beyond.bycontract.deadline;
 
+import com.beyond.bycontract.deadline.application.dto.DeadlineEventResponse;
 import com.beyond.bycontract.deadline.application.service.DeadlineEmailReminderService;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.deadline.application.service.DeadlineService;
 import com.beyond.bycontract.deadline.application.service.DeadlineService.DeadlineInput;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
@@ -50,6 +53,8 @@ class DeadlineEmailReminderIntegrationTest {
 	private DeadlineSyncService syncService;
 	@Autowired
 	private DeadlineService deadlineService;
+	@Autowired
+	private DeadlineEventService eventService;
 	@Autowired
 	private NotificationPreferencesService preferences;
 	@Autowired
@@ -187,6 +192,16 @@ class DeadlineEmailReminderIntegrationTest {
 		reset(emailRepository);
 		assertEquals(0, run(LocalDate.of(2026, 11, 2)));
 		assertEquals(1, run(LocalDate.of(2026, 11, 16)));
+	}
+
+	@Test
+	void everyReminderEmailIsJournaledOnTheDeadline() {
+		run(LocalDate.of(2026, 12, 17));
+
+		UUID notice = deadlineService.listForContract(contract, owner).stream().filter(d -> d.type().name().equals("NOTICE_PERIOD")).findFirst().orElseThrow().id();
+		entityManager.flush();
+		List<DeadlineEventType> types = eventService.list(notice, owner).stream().map(DeadlineEventResponse::type).toList();
+		assertEquals(List.of(DeadlineEventType.CREATED, DeadlineEventType.REMINDER_SENT), types);
 	}
 
 	@Test

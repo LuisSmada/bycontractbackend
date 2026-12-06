@@ -79,6 +79,12 @@ public class ContractEntity {
 
 	@Column(name = "renewal_period_months")
 	private Integer renewalPeriodMonths;
+
+	@Column(name = "non_renewal_notified_at")
+	private LocalDate nonRenewalNotifiedAt;
+
+	@Column(name = "termination_date")
+	private LocalDate terminationDate;
 	//Montant du contract
 	@Column(precision = 12, scale = 2)
 	private BigDecimal value;

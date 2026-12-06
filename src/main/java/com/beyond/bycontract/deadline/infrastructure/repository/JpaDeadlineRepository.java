@@ -52,4 +52,19 @@ public interface JpaDeadlineRepository extends JpaRepository<DeadlineEntity, UUI
 	@Modifying
 	@Query(value = "DELETE FROM deadline_reminder_log WHERE deadline_id IN (SELECT id FROM deadlines WHERE contract_id = :contractId)", nativeQuery = true)
 	void deleteReminderLogsByContractId(@Param("contractId") UUID contractId);
+
+	@Modifying
+	@Query(value = "DELETE FROM deadline_events WHERE deadline_id IN (SELECT id FROM deadlines WHERE contract_id = :contractId)", nativeQuery = true)
+	void deleteEventsByContractId(@Param("contractId") UUID contractId);
+
+	@Modifying
+	@Query(value = "DELETE FROM deadline_events WHERE deadline_id = :deadlineId", nativeQuery = true)
+	void deleteEventsByDeadlineId(@Param("deadlineId") UUID deadlineId);
+
+	@Query("""
+			SELECT d FROM DeadlineEntity d
+			WHERE d.ownerId = :owner AND d.status = com.beyond.bycontract.deadline.domain.model.DeadlineStatus.DONE
+			  AND d.completedAt >= :from AND d.completedAt < :to
+			""")
+	List<DeadlineEntity> findDoneBetween(@Param("owner") UUID owner, @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to);
 }

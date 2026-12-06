@@ -49,6 +49,7 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 		entity.setCompletedBy(deadline.getCompletedBy());
 		entity.setOutcome(deadline.getOutcome());
 		entity.setCompletionNote(deadline.getCompletionNote());
+		entity.setClosedByLetterId(deadline.getClosedByLetterId());
 		entity.setAssigneeId(deadline.getAssigneeId());
 		entity.setCreatedAt(deadline.getCreatedAt());
 		entity.setModifiedAt(deadline.getModifiedAt());
@@ -126,13 +127,20 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 	}
 
 	@Override
+	public List<Deadline> findDoneBetween(UUID ownerId, java.time.LocalDateTime from, java.time.LocalDateTime to) {
+		return jpaRepository.findDoneBetween(ownerId, from, to).stream().map(this::toDomain).toList();
+	}
+
+	@Override
 	public void deleteById(UUID id) {
+		jpaRepository.deleteEventsByDeadlineId(id);
 		jpaRepository.deleteById(id);
 	}
 
 	@Override
 	public void deleteByContractId(UUID contractId) {
 		jpaRepository.deleteReminderLogsByContractId(contractId);
+		jpaRepository.deleteEventsByContractId(contractId);
 		jpaRepository.deleteAllByContractId(contractId);
 	}
 
@@ -151,6 +159,7 @@ public class DeadlineRepositoryAdapter implements DeadlineRepository {
 				entity.getCompletedBy(),
 				entity.getOutcome(),
 				entity.getCompletionNote(),
+				entity.getClosedByLetterId(),
 				entity.getAssigneeId(),
 				entity.getCreatedAt(),
 				entity.getModifiedAt()
