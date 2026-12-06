@@ -5,6 +5,7 @@ import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException
 import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.media.domain.exception.MediaNotFoundException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
+import com.beyond.bycontract.subscription.domain.exception.PaymentMethodNotOwnedException;
 import com.beyond.bycontract.subscription.domain.exception.SubscriptionRequiredException;
 import com.beyond.bycontract.template.domain.exception.TemplateNotFoundException;
 import com.beyond.bycontract.user.domain.exception.UserAlreadyExistsException;
@@ -99,6 +100,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(AccessDeniedException.class)
 	ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
 		return build(HttpStatus.FORBIDDEN, "Accès refusé", ex.getMessage());
+	}
+
+	@ExceptionHandler(PaymentMethodNotOwnedException.class)
+	ResponseEntity<ErrorResponse> handlePaymentMethodNotOwned(PaymentMethodNotOwnedException ex) {
+		return build(HttpStatus.FORBIDDEN, "Accès refusé", ex.getMessage(), "PAYMENT_METHOD_NOT_OWNED");
 	}
 
 	// ***** 403 : compte en lecture seule ********

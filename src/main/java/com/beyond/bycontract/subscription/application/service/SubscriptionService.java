@@ -6,6 +6,7 @@ import com.beyond.bycontract.subscription.application.dto.InvoiceResponse;
 import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResponse;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
+import com.beyond.bycontract.subscription.domain.exception.PaymentMethodNotOwnedException;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
@@ -126,7 +127,7 @@ public class SubscriptionService {
             throw new IllegalArgumentException("Cette carte n'est pas encore enregistrée : confirmez d'abord l'ajout de carte.");
         }
         if (!card.stripeIdCustomer().equals(stripeIdCustomer)) {
-            throw new AccessDeniedException("Cette carte n'appartient pas à votre compte.");
+            throw new PaymentMethodNotOwnedException("Cette carte n'appartient pas à votre compte.");
         }
 
         String stripeIdSubscription = current.getStripeIdSubscription();
