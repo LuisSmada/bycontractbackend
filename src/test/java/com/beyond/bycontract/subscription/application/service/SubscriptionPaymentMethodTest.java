@@ -146,7 +146,7 @@ class SubscriptionPaymentMethodTest {
 	}
 
 	@Test
-	void pastDueWithARefusedPaymentStoresTheCardButFailsWith402() {
+	void pastDueWithARefusedPaymentStoresTheCardButFailsWithPaymentFailed() {
 		User user = user("cus_1", "sub_1", "past_due");
 		givenUser(user);
 		when(gateway.getCardPaymentMethod("pm_bad")).thenReturn(new CardPaymentMethod("pm_bad", "cus_1", "visa", "0002"));

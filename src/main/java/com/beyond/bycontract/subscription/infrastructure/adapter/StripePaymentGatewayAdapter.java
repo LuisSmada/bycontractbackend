@@ -146,7 +146,7 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
             openInvoices.get(0).pay(InvoicePayParams.builder().setPaymentMethod(paymentMethodId).build());
         } catch (CardException e) {
             log.warn("Paiement de la facture refusé pour le client {} : {}", stripeIdCustomer, e.getMessage());
-            throw new PaymentFailedException("Le paiement a été refusé. Vérifiez votre carte ou essayez-en une autre.", e);
+            throw new PaymentFailedException("Le paiement a été refusé par la banque. Vérifiez votre carte ou essayez-en une autre.", e);
         } catch (StripeException e) {
             throw stripeFailure("paiement de la facture", e);
         }

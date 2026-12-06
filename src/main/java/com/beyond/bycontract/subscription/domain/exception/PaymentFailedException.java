@@ -1,7 +1,7 @@
 package com.beyond.bycontract.subscription.domain.exception;
 
 /**
- * Le paiement a été refusé (carte refusée, authentification requise...). Mappée en HTTP 402.
+ * Le paiement a été refusé (carte refusée, authentification requise...). Mappée en HTTP 400.
  */
 public class PaymentFailedException extends RuntimeException {
     public PaymentFailedException(String message) {

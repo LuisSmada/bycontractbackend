@@ -57,6 +57,10 @@ public class StripeWebhookService {
                 // Filet de sécurité : carte ajoutée mais PUT /subscriptions/payment-method jamais appelé
                 handleSetupIntentSucceeded(event);
                 break;
+            case "invoice.paid":
+                // Régularisation : l'accès revient dès le paiement, sans attendre customer.subscription.updated
+                handleInvoicePaid(event);
+                break;
             case "invoice.payment_failed":
                 // 5. Un paiement de renouvellement a échoué
                 handleInvoicePaymentFailed(event);
@@ -302,6 +306,43 @@ public class StripeWebhookService {
             emailRepository.sendPaymentFailedEmail(user.getEmail(), user.getFirstName(), invoice.getHostedInvoiceUrl());
         },
                 () -> log.error("Webhook invoice.payment_failed reçu pour un client Stripe inconnu: {}", idCustomer));
+    }
+
+    @Transactional
+    public void handleInvoicePaid(Event event) {
+        Invoice invoice;
+        try {
+            invoice = (Invoice) event.getDataObjectDeserializer().deserializeUnsafe();
+        } catch (Exception e) {
+            log.error("Echec de la lecture de l'objet invoice", e);
+            return;
+        }
+
+        String idCustomer = invoice.getCustomer();
+        Optional<User> found = userRepository.findByStripeIdCustomerForUpdate(idCustomer);
+        if (found.isEmpty()) {
+            log.warn("Webhook invoice.paid reçu pour un client Stripe inconnu: {}", idCustomer);
+            return;
+        }
+        User user = found.get();
+        String status = user.getStripeSubscriptionStatus();
+        if (!"past_due".equals(status) && !"unpaid".equals(status)) {
+            return;
+        }
+        if (user.getStripeIdSubscription() == null || user.getStripeIdSubscription().isBlank()) {
+            return;
+        }
+
+        try {
+            Subscription subscription = Subscription.retrieve(user.getStripeIdSubscription());
+            boolean cancelAtPeriodEnd = "active".equals(subscription.getStatus()) && Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd());
+            user.updateSubscriptionStatus(cancelAtPeriodEnd ? "cancel_at_period_end" : subscription.getStatus());
+            userRepository.updateUser(user);
+            log.info("Facture payée : statut de l'abonnement de l'utilisateur {} passé à {}", user.getId(), user.getStripeSubscriptionStatus());
+        } catch (StripeException e) {
+            // customer.subscription.updated corrigera le statut
+            log.error("Impossible de relire l'abonnement après invoice.paid pour le client {}", idCustomer, e);
+        }
     }
 
     @Transactional

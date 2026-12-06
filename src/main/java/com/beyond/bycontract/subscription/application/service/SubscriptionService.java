@@ -110,7 +110,7 @@ public class SubscriptionService {
     /**
      * Définit la carte (déjà confirmée via le SetupIntent) comme carte par défaut du client et de l'abonnement.
      * Si l'abonnement est en impayé, la dernière facture ouverte est réglée avec cette carte.
-     * La carte est enregistrée localement même si ce paiement est refusé (402).
+     * La carte est enregistrée localement même si ce paiement est refusé (400).
      */
     @Transactional(noRollbackFor = PaymentFailedException.class)
     public SubscriptionStatusResponse updatePaymentMethod(UUID idUser, String paymentMethodId) {
