@@ -195,6 +195,37 @@ class LetterSendingIntegrationTest {
 	}
 
 	@Test
+	void aScheduledEndCanBeCancelledAndTheNormalDeadlinesComeBack() {
+		UUID id = contract(LocalDate.of(2027, 3, 31), 90);
+
+		contractService.terminateContract(id, owner, LocalDate.of(2027, 1, 31), "Fin de mission");
+		FindContractResponse scheduled = contractService.getContractById(id, owner);
+		assertEquals(LocalDate.of(2027, 1, 31), scheduled.terminationDate());
+		assertEquals(DeadlineStatus.OPEN, find(id, DeadlineType.EXPIRATION, DeadlineStatus.OPEN).status());
+
+		FindContractResponse cancelled = contractService.cancelScheduledTermination(id, owner);
+
+		assertNull(cancelled.terminationDate());
+		assertNull(cancelled.terminationReason());
+		assertEquals("ACTIVE", cancelled.status().name());
+		assertEquals(LocalDate.of(2026, 12, 31), find(id, DeadlineType.NOTICE_PERIOD, DeadlineStatus.OPEN).dueDate());
+		assertEquals(LocalDate.of(2027, 3, 31), find(id, DeadlineType.RENEWAL, DeadlineStatus.OPEN).dueDate());
+	}
+
+	@Test
+	void anEndAnnouncedByASentLetterCannotBeCancelledAndNeitherCanAnEndThatWasNeverScheduled() {
+		UUID id = contract(LocalDate.of(2027, 3, 31), 90);
+		assertThrows(ContractStateException.class, () -> contractService.cancelScheduledTermination(id, owner));
+
+		LetterResponse draft = letter(id, LetterKind.TERMINATION, LocalDate.of(2027, 2, 28), null);
+		letterService.markSent(draft.id(), owner, TODAY.minusDays(2), SendingMethod.EMAIL);
+
+		assertThrows(ContractStateException.class, () -> contractService.cancelScheduledTermination(id, owner));
+		assertEquals(LocalDate.of(2027, 2, 28), contractService.getContractById(id, owner).terminationDate());
+		assertThrows(AccessDeniedException.class, () -> contractService.cancelScheduledTermination(id, other));
+	}
+
+	@Test
 	void aTerminationSentInTimeClosesTheDeadlinesAndTheContractEndsTheDayAfterItsAnnouncedEndDate() {
 		UUID id = contract(LocalDate.of(2027, 3, 31), 90);
 		LetterResponse draft = letter(id, LetterKind.TERMINATION, LocalDate.of(2027, 2, 28), null);

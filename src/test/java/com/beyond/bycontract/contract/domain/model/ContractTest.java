@@ -295,6 +295,26 @@ class ContractTest {
 		assertNull(contract.getTerminationDate());
 	}
 
+	@Test
+	void aFinishedOrNeverScheduledEndCannotBeCancelled() {
+		Contract unscheduled = contractWith(ContractStatus.ACTIVE);
+		assertThrows(ContractStateException.class, () -> unscheduled.cancelScheduledTermination(TODAY));
+
+		Contract scheduled = contractWith(ContractStatus.ACTIVE);
+		scheduled.terminate(TODAY, TODAY.plusDays(10), "Motif");
+		scheduled.cancelScheduledTermination(TODAY);
+		assertNull(scheduled.getTerminationDate());
+		assertNull(scheduled.getTerminationReason());
+
+		Contract terminated = contractWith(ContractStatus.ACTIVE);
+		terminated.terminate(TODAY, null, null);
+		assertThrows(ContractStateException.class, () -> terminated.cancelScheduledTermination(TODAY));
+
+		Contract overdue = contractWith(ContractStatus.ACTIVE);
+		overdue.scheduleTermination(TODAY.minusDays(1));
+		assertThrows(ContractStateException.class, () -> overdue.cancelScheduledTermination(TODAY));
+	}
+
 	@ParameterizedTest
 	@EnumSource(value = ContractStatus.class, names = {"EXPIRED", "TERMINATED"})
 	void aFinishedContractCannotBeUnarchived(ContractStatus status) {

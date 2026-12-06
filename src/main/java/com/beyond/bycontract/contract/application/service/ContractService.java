@@ -490,6 +490,26 @@ public class ContractService {
 		return buildFindContractResponse(terminated);
 	}
 
+	/**
+	 * Annule la fin programmée par l'utilisateur. Refusée si la fin a été annoncée par une lettre de résiliation envoyée.
+	 */
+	@Transactional
+	public FindContractResponse cancelScheduledTermination(UUID idContract, UUID idRequester) {
+		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
+		AuthorizationUtils.verifyOwnership(contract.getIdAuthor(), idRequester);
+
+		if (contract.getTerminationDate() != null && letterService.hasSentTerminationLetter(idContract, contract.getTerminationDate())) {
+			throw new ContractStateException("Cette fin a été annoncée par une lettre de résiliation envoyée : elle ne peut pas être annulée.");
+		}
+		contract.cancelScheduledTermination(LocalDate.now(clock));
+
+		Contract updated = repository.updateContract(contract);
+		// Les échéances de reconduction et de préavis reprennent leur cours
+		deadlineSyncService.syncForContract(idContract);
+
+		return buildFindContractResponse(updated);
+	}
+
 	public String getSignedPdfUrl(UUID idContract, UUID idRequester) {
 		Contract contract = repository.getContractById(idContract).orElseThrow(() -> new ContractNotfoundException(idContract));
 

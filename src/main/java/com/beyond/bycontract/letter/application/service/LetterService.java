@@ -239,6 +239,14 @@ public class LetterService {
 		return toResponse(letterRepository.save(letter), loadContract(letter));
 	}
 
+	/** Vrai si une lettre de résiliation déjà envoyée a annoncé cette date de fin : un envoi ne s'annule pas. */
+	public boolean hasSentTerminationLetter(UUID contractId, LocalDate endDate) {
+		return letterRepository.findByContractId(contractId).stream()
+				.anyMatch(letter -> letter.getKind() == LetterKind.TERMINATION
+						&& letter.getStatus() == LetterStatus.SENT
+						&& endDate.equals(letter.getEndDate()));
+	}
+
 	/** Suppression d'un contrat : ses lettres et leurs demandes de signature disparaissent avec lui. */
 	@Transactional
 	public void deleteLettersOfContract(UUID contractId) {

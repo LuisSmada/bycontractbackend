@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -137,6 +138,22 @@ class ContractTerminationApiIntegrationTest {
 						.content("{ \"reason\": \"" + "x".repeat(501) + "\" }"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(get("/api/v1/contracts/" + id).cookie(cookie)).andExpect(jsonPath("$.status").value("ACTIVE"));
+	}
+
+	@Test
+	void aScheduledEndCanBeCancelledOverHttpButNotWhenNothingIsScheduled() throws Exception {
+		UUID id = contract("ACTIVE");
+		mvc.perform(delete("/api/v1/contracts/" + id + "/terminate").cookie(cookie)).andExpect(status().isConflict());
+
+		mvc.perform(post("/api/v1/contracts/" + id + "/terminate").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+						.content("{ \"terminationDate\": \"" + LocalDate.now().plusDays(30) + "\", \"reason\": \"Fin de mission\" }"))
+				.andExpect(status().isOk());
+
+		mvc.perform(delete("/api/v1/contracts/" + id + "/terminate").cookie(cookie))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("ACTIVE"))
+				.andExpect(jsonPath("$.terminationDate").value(org.hamcrest.Matchers.nullValue()))
+				.andExpect(jsonPath("$.terminationReason").value(org.hamcrest.Matchers.nullValue()));
 	}
 
 	@Test

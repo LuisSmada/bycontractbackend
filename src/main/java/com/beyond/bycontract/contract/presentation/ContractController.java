@@ -96,6 +96,11 @@ public class ContractController {
 				: service.terminateContract(id, currentUser.getId(), request.terminationDate(), request.reason());
 	}
 
+	@DeleteMapping("/{id}/terminate")
+	public FindContractResponse cancelScheduledTermination(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		return service.cancelScheduledTermination(id, currentUser.getId());
+	}
+
 	@PostMapping(value="/{id}/signature", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public FindContractResponse uploadSignature(
 			@PathVariable UUID id,
