@@ -36,7 +36,11 @@ public record FindContractResponse(
 		// Avenant en cours (en rédaction, en signature ou signé pas encore en vigueur), null s'il n'y en a pas
 		UUID openAmendmentId,
 		// Statut de la dernière demande de signature du contrat ; null si rien n'a jamais été envoyé
-		SignatureRequestStatus signatureRequestStatus
+		SignatureRequestStatus signatureRequestStatus,
+		// Date d'envoi de la lettre de non-reconduction (plus de reconduction tacite), null sinon
+		LocalDate nonRenewalNotifiedAt,
+		// Fin du contrat annoncée par une lettre de résiliation envoyée, null sinon
+		LocalDate terminationDate
 ) {
 	public record AuthorDto(
 			UUID id,

@@ -33,13 +33,16 @@ public class Letter {
 	private LocalDate endDate;
 	private LetterStatus status;
 	private String signedPdfKey;
+	// Date et mode d'envoi déclarés par l'utilisateur ; null tant que la lettre n'est pas envoyée
+	private LocalDate sentAt;
+	private SendingMethod sentMethod;
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
 
 	public static Letter create(UUID contractId, UUID deadlineId, UUID ownerId, LetterKind kind, String title, JsonNode body, String plainText,
 								LocalDate letterDate, LocalDate noticeDeadline, LocalDate endDate, LocalDateTime now) {
 		return new Letter(null, contractId, deadlineId, ownerId, kind, title, body, plainText, letterDate, noticeDeadline, endDate,
-				LetterStatus.DRAFT, null, now, now);
+				LetterStatus.DRAFT, null, null, null, now, now);
 	}
 
 	public void assertEditable() {
@@ -80,5 +83,27 @@ public class Letter {
 		this.status = LetterStatus.SIGNED;
 		this.signedPdfKey = signedPdfKey;
 		this.modifiedAt = now;
+	}
+
+	/**
+	 * Confirmation par l'utilisateur que la lettre a été envoyée. Possible depuis un brouillon (imprimée et signée à la main) ou
+	 * une lettre signée dans l'application ; pas pendant une demande de signature (il faut d'abord l'annuler).
+	 */
+	public void markSent(LocalDate sentAt, SendingMethod method, LocalDateTime now) {
+		if (status == LetterStatus.SENT) {
+			throw new ContractStateException("Cette lettre est déjà marquée comme envoyée.");
+		}
+		if (status == LetterStatus.AWAITING_SIGNATURE) {
+			throw new ContractStateException("Une signature est en cours pour cette lettre : annulez-la avant de confirmer l'envoi.");
+		}
+		this.status = LetterStatus.SENT;
+		this.sentAt = sentAt;
+		this.sentMethod = method;
+		this.modifiedAt = now;
+	}
+
+	// Envoyée après la date limite d'envoi du préavis : elle ne protège plus de la reconduction
+	public boolean wasSentLate() {
+		return sentAt != null && noticeDeadline != null && sentAt.isAfter(noticeDeadline);
 	}
 }

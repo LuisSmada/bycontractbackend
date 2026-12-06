@@ -4,6 +4,7 @@ import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
 import com.beyond.bycontract.email.application.service.UnsubscribeService;
@@ -53,6 +54,7 @@ public class DeadlineEmailReminderService {
 	private final UserRepository userRepository;
 	private final ReminderLogRepository reminderLog;
 	private final DeadlineService deadlineService;
+	private final DeadlineEventService events;
 	private final EmailRepository emailRepository;
 	private final UnsubscribeService unsubscribeService;
 	private final String frontendUrl;
@@ -65,6 +67,7 @@ public class DeadlineEmailReminderService {
 			UserRepository userRepository,
 			ReminderLogRepository reminderLog,
 			DeadlineService deadlineService,
+			DeadlineEventService events,
 			EmailRepository emailRepository,
 			UnsubscribeService unsubscribeService,
 			@Value("${application.cors.allowed-origins}") String frontendUrl,
@@ -76,6 +79,7 @@ public class DeadlineEmailReminderService {
 		this.userRepository = userRepository;
 		this.reminderLog = reminderLog;
 		this.deadlineService = deadlineService;
+		this.events = events;
 		this.emailRepository = emailRepository;
 		this.unsubscribeService = unsubscribeService;
 		this.frontendUrl = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
@@ -173,6 +177,8 @@ public class DeadlineEmailReminderService {
 		);
 		emailRepository.sendDeadlineReminderEmail(pending.recipient().getEmail(), pending.recipient().getFirstName(), reminder,
 				unsubscribeService.urlFor(pending.recipient().getId()));
+		events.record(deadline.getId(), null, DeadlineEventType.REMINDER_SENT,
+				pending.daysLeft() < 0 ? "Rappel de retard envoyé par e-mail." : "Rappel envoyé par e-mail (échéance dans " + pending.daysLeft() + " jour(s)).");
 	}
 
 	static String subject(DeadlineType type, String contractName, String title, long daysLeft, BigDecimal amount) {

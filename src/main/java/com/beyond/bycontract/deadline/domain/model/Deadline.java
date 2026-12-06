@@ -31,6 +31,8 @@ public class Deadline {
 	// Null tant que l'échéance est ouverte
 	private DeadlineOutcome outcome;
 	private String completionNote;
+	// Lettre envoyée qui a clos cette échéance : la clôture est alors définitive (un envoi ne s'annule pas)
+	private UUID closedByLetterId;
 	private UUID assigneeId;
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
@@ -40,7 +42,7 @@ public class Deadline {
 			throw new IllegalArgumentException("Une échéance système ne peut pas être de type CUSTOM.");
 		}
 		return new Deadline(null, contractId, ownerId, cut(title), type, DeadlineSource.SYSTEM, dueDate, null,
-				DeadlineStatus.OPEN, null, null, null, null, ownerId, now, now);
+				DeadlineStatus.OPEN, null, null, null, null, null, ownerId, now, now);
 	}
 
 	public static Deadline custom(UUID contractId, UUID ownerId, String title, LocalDate dueDate, LocalDate reminderDate, LocalDate today, LocalDateTime now) {
@@ -48,7 +50,7 @@ public class Deadline {
 		validateDueDate(dueDate, today);
 		validateReminder(reminderDate, dueDate);
 		return new Deadline(null, contractId, ownerId, cleanTitle, DeadlineType.CUSTOM, DeadlineSource.USER, dueDate, reminderDate,
-				DeadlineStatus.OPEN, null, null, null, null, ownerId, now, now);
+				DeadlineStatus.OPEN, null, null, null, null, null, ownerId, now, now);
 	}
 
 	public boolean isOpen() {
@@ -59,9 +61,28 @@ public class Deadline {
 		return source == DeadlineSource.SYSTEM;
 	}
 
-	// Clôturée par un utilisateur : seule une clôture manuelle peut être modifiée ou rouverte
+	// Clôturée par un utilisateur : seule une clôture manuelle peut être modifiée ou rouverte. Une clôture due à l'envoi d'une lettre est définitive.
 	public boolean isClosedManually() {
-		return !isOpen() && completedBy != null;
+		return !isOpen() && completedBy != null && closedByLetterId == null;
+	}
+
+	public boolean isClosedByLetter() {
+		return !isOpen() && closedByLetterId != null;
+	}
+
+	// Message adapté à la raison pour laquelle une clôture ne peut plus changer
+	private ConflictException closureLocked() {
+		return isClosedByLetter()
+				? new ConflictException("Cette échéance a été close par l'envoi d'une lettre : un envoi est définitif, la clôture ne peut plus être modifiée.")
+				: new ConflictException("Cette échéance a été clôturée automatiquement : sa clôture est définitive.");
+	}
+
+	/** Clôture au nom de l'utilisateur à cause de l'envoi d'une lettre ; définitive. */
+	public void closeByLetter(UUID by, DeadlineOutcome newOutcome, String note, UUID letterId, LocalDateTime now) {
+		complete(by, newOutcome, note, now);
+		if (status == DeadlineStatus.DONE && closedByLetterId == null && completedBy != null) {
+			this.closedByLetterId = letterId;
+		}
 	}
 
 	// Mise à jour par la synchronisation avec le contrat
@@ -110,7 +131,29 @@ public class Deadline {
 		if (status == DeadlineStatus.DISMISSED) {
 			throw new ConflictException("Cette échéance a été clôturée : elle ne peut pas être traitée.");
 		}
-		closeAs(DeadlineStatus.DONE, by, by == null ? DeadlineOutcome.AUTO_RENEWED : newOutcome, note, now);
+		if (by == null) {
+			completeBySystem(DeadlineOutcome.AUTO_RENEWED, now);
+			return;
+		}
+		closeAs(DeadlineStatus.DONE, by, newOutcome, note, now);
+	}
+
+	/**
+	 * Clôture par le serveur : reconduction tacite (AUTO_RENEWED) ou échéance remplacée par un avenant (RENEGOTIATED).
+	 * Sans auteur, elle est définitive.
+	 */
+	public void completeBySystem(DeadlineOutcome systemOutcome, LocalDateTime now) {
+		if (!isOpen()) {
+			return;
+		}
+		if (systemOutcome != DeadlineOutcome.AUTO_RENEWED && systemOutcome != DeadlineOutcome.RENEGOTIATED) {
+			throw new IllegalArgumentException("Résultat non autorisé pour une clôture par le serveur : " + systemOutcome);
+		}
+		this.status = DeadlineStatus.DONE;
+		this.outcome = systemOutcome;
+		this.completedAt = now;
+		this.completedBy = null;
+		this.modifiedAt = now;
 	}
 
 	// Sans objet, à l'initiative de l'utilisateur
@@ -139,7 +182,7 @@ public class Deadline {
 	/** Corrige le résultat ou la note d'une clôture manuelle, sans changer qui l'a faite ni quand. */
 	public void amendClosure(DeadlineOutcome newOutcome, String note, LocalDateTime now) {
 		if (!isClosedManually()) {
-			throw new ConflictException("Cette échéance a été clôturée automatiquement : sa clôture est définitive.");
+			throw closureLocked();
 		}
 		DeadlineOutcome finalOutcome = newOutcome != null ? newOutcome : this.outcome;
 		validateUserOutcome(status, finalOutcome);
@@ -156,7 +199,7 @@ public class Deadline {
 			return;
 		}
 		if (!isClosedManually()) {
-			throw new ConflictException("Une échéance clôturée automatiquement ne peut pas être rouverte.");
+			throw closureLocked();
 		}
 
 		this.status = DeadlineStatus.OPEN;

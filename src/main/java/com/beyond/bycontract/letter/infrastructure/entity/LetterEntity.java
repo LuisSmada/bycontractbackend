@@ -2,6 +2,7 @@ package com.beyond.bycontract.letter.infrastructure.entity;
 
 import com.beyond.bycontract.letter.domain.model.LetterKind;
 import com.beyond.bycontract.letter.domain.model.LetterStatus;
+import com.beyond.bycontract.letter.domain.model.SendingMethod;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -66,6 +67,13 @@ public class LetterEntity {
 
 	@Column(name = "signed_pdf_key")
 	private String signedPdfKey;
+
+	@Column(name = "sent_at")
+	private LocalDate sentAt;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "sent_method", length = 30)
+	private SendingMethod sentMethod;
 
 	@Column(name = "created_at", nullable = false)
 	private LocalDateTime createdAt;

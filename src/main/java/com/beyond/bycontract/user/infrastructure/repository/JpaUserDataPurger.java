@@ -25,6 +25,8 @@ public class JpaUserDataPurger implements UserDataPurger {
 		// Échéances (et leur journal de rappels) puis notifications de l'utilisateur
 		em.createNativeQuery("DELETE FROM deadline_reminder_log WHERE deadline_id IN (SELECT id FROM deadlines WHERE owner_id = :user)")
 				.setParameter("user", idUser).executeUpdate();
+		em.createNativeQuery("DELETE FROM deadline_events WHERE deadline_id IN (SELECT id FROM deadlines WHERE owner_id = :user)")
+				.setParameter("user", idUser).executeUpdate();
 		delete("DELETE FROM DeadlineEntity d WHERE d.ownerId = :user", "user", idUser);
 		delete("DELETE FROM NotificationEntity n WHERE n.userId = :user", "user", idUser);
 		delete("DELETE FROM LetterEntity l WHERE l.ownerId = :user", "user", idUser);

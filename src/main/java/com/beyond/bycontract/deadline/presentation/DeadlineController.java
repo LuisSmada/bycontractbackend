@@ -1,7 +1,11 @@
 package com.beyond.bycontract.deadline.presentation;
 
+import com.beyond.bycontract.deadline.application.dto.DeadlineEventResponse;
+import com.beyond.bycontract.deadline.application.dto.DeadlineImpactResponse;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.application.dto.DeadlineSummaryResponse;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
+import com.beyond.bycontract.deadline.application.service.DeadlineImpactService;
 import com.beyond.bycontract.deadline.application.service.DeadlineService;
 import com.beyond.bycontract.deadline.application.service.DeadlineService.DeadlineInput;
 import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
@@ -31,6 +35,8 @@ import java.util.UUID;
 public class DeadlineController {
 
 	private final DeadlineService service;
+	private final DeadlineEventService eventService;
+	private final DeadlineImpactService impactService;
 
 	// status : liste séparée par des virgules, ou ALL pour tous (défaut OPEN)
 	@GetMapping("/deadlines")
@@ -62,6 +68,16 @@ public class DeadlineController {
 			}
 		}
 		return statuses;
+	}
+
+	@GetMapping("/deadlines/impact")
+	public DeadlineImpactResponse impact(@RequestParam(required = false) String period, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		return impactService.impact(currentUser.getId(), DeadlineImpactService.Period.parse(period));
+	}
+
+	@GetMapping("/deadlines/{id}/events")
+	public List<DeadlineEventResponse> events(@PathVariable UUID id, @AuthenticationPrincipal CustomUserDetails currentUser) {
+		return eventService.list(id, currentUser.getId());
 	}
 
 	@GetMapping("/deadlines/summary")

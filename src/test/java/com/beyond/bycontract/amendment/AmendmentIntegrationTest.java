@@ -14,6 +14,8 @@ import com.beyond.bycontract.contract.infrastructure.scheduler.ContractStatusSch
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.application.service.DeadlineService;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
+import com.beyond.bycontract.deadline.domain.model.DeadlineStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
 import com.beyond.bycontract.notification.application.service.NotificationService;
 import com.beyond.bycontract.shared.exception.ConflictException;
@@ -243,6 +245,11 @@ class AmendmentIntegrationTest {
 		List<DeadlineResponse> deadlines = deadlineService.listForContract(contract, owner);
 		assertEquals(LocalDate.of(2028, 3, 31), deadlines.stream().filter(d -> d.type() == DeadlineType.RENEWAL && d.status().name().equals("OPEN")).findFirst().orElseThrow().dueDate());
 		assertEquals(LocalDate.of(2028, 1, 1), deadlines.stream().filter(d -> d.type() == DeadlineType.NOTICE_PERIOD && d.status().name().equals("OPEN")).findFirst().orElseThrow().dueDate());
+		// Les échéances d'avant l'avenant sont closes par le serveur (RENEGOTIATED), définitivement
+		List<DeadlineResponse> superseded = deadlines.stream().filter(d -> d.outcome() == DeadlineOutcome.RENEGOTIATED).toList();
+		assertEquals(2, superseded.size());
+		assertTrue(superseded.stream().allMatch(d -> d.completedBy() == null && d.status() == DeadlineStatus.DONE));
+		assertEquals(4, deadlines.size());
 		// Les changements réellement appliqués sont conservés
 		AmendmentResponse reloaded = amendmentService.get(amendment.id(), owner);
 		assertEquals(2, reloaded.changes().size());
@@ -251,6 +258,32 @@ class AmendmentIntegrationTest {
 		FindContractResponse detail = contractService.getContractById(contract, owner);
 		assertEquals(1, detail.amendmentCount());
 		assertNull(detail.openAmendmentId());
+	}
+
+	@Test
+	void aValueOnlyAmendmentClosesNothingAndAProlongationForgetsAnEarlierNonRenewalNotice() {
+		List<UUID> openBefore = deadlineService.listForContract(contract, owner).stream().map(DeadlineResponse::id).sorted().toList();
+
+		AmendmentResponse newPrice = amendmentService.create(contract, owner,
+				new AmendmentInput(null, "Nouveau prix", null, new ContractTerms(null, new BigDecimal("9000"), null, null, null)));
+		amendmentService.uploadSigned(newPrice.id(), pdf(), TODAY, owner);
+		entityManager.flush();
+		entityManager.clear();
+
+		List<DeadlineResponse> afterPrice = deadlineService.listForContract(contract, owner);
+		assertEquals(openBefore, afterPrice.stream().map(DeadlineResponse::id).sorted().toList());
+		assertTrue(afterPrice.stream().allMatch(d -> d.status() == DeadlineStatus.OPEN));
+
+		// Une non-reconduction annoncée pour l'ancien cycle ne vaut plus quand l'avenant décale la date de fin
+		jdbc.update("UPDATE contracts SET non_renewal_notified_at = ? WHERE id = ?", TODAY, contract);
+		entityManager.clear();
+		AmendmentResponse prolongation = amendmentService.create(contract, owner, prolong());
+		amendmentService.uploadSigned(prolongation.id(), pdf(), TODAY, owner);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertNull(contractColumn("non_renewal_notified_at"));
+		assertEquals("2028-03-31", contractColumn("expiration_date"));
 	}
 
 	@Test

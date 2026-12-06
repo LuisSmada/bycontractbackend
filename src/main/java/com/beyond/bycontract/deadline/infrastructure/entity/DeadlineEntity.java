@@ -66,6 +66,9 @@ public class DeadlineEntity {
 	@Column(name = "completion_note", length = 500)
 	private String completionNote;
 
+	@Column(name = "closed_by_letter_id")
+	private UUID closedByLetterId;
+
 	@Column(name = "assignee_id")
 	private UUID assigneeId;
 

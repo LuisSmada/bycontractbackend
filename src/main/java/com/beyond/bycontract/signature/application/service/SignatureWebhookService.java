@@ -6,7 +6,9 @@ import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.letter.domain.repository.LetterRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.notification.application.service.NotificationService;
 import com.beyond.bycontract.notification.domain.model.NotificationType;
 import com.beyond.bycontract.shared.infrastructure.S3StorageService;
@@ -42,6 +44,7 @@ public class SignatureWebhookService {
 	private final SignatureGateway gateway;
 	private final S3StorageService storageService;
 	private final DeadlineSyncService deadlineSyncService;
+	private final DeadlineEventService deadlineEventService;
 	private final NotificationService notificationService;
 	private final Clock clock;
 
@@ -193,7 +196,9 @@ public class SignatureWebhookService {
 		letterRepository.findById(request.getIdLetter()).ifPresentOrElse(letter -> {
 			letter.markSigned(signedKey, LocalDateTime.now(clock));
 			letterRepository.save(letter);
-
+			if (letter.getDeadlineId() != null) {
+				deadlineEventService.record(letter.getDeadlineId(), null, DeadlineEventType.LETTER_SIGNED, "Lettre signée via la signature électronique.");
+			}
 			String deadline = letter.getNoticeDeadline() == null ? "" : " avant le " + letter.getNoticeDeadline().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 			notificationService.notify(letter.getOwnerId(), NotificationType.SIGNATURE_COMPLETED,
 					"Lettre signée : " + letter.getTitle(),

@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Tâche quotidienne (07:00 Europe/Paris), dans cet ordre : entrée en vigueur, avenants, expiration, reconduction tacite, rappels.
+ * Tâche quotidienne (07:00 Europe/Paris), dans cet ordre : entrée en vigueur, avenants, résiliation, expiration, reconduction tacite, rappels.
  * Chaque contrat est traité dans sa propre transaction : un contrat en erreur n'empêche pas les autres.
  * ShedLock garantit qu'une seule instance l'exécute.
  */
@@ -72,6 +72,7 @@ public class ContractStatusScheduler {
         activateSignedContracts(today);
         // Avant l'expiration : un avenant signé qui prolonge le contrat doit s'appliquer avant que la date de fin ne soit constatée dépassée
         amendmentApplier.applyDue(today);
+        terminateContracts(today);
         expireContracts(today);
         renewContracts(today);
         deadlineReminderService.sendReminders(today);
@@ -87,6 +88,27 @@ public class ContractStatusScheduler {
             return contracts.size();
         });
         log.info("{} contrat(s) passé(s) en statut ACTIVE", activated);
+    }
+
+    // SIGNED / ACTIVE -> TERMINATED : la date de fin annoncée par une lettre de résiliation envoyée est passée. Les échéances système sont closes.
+    void terminateContracts(LocalDate today) {
+        List<UUID> ids = transaction.execute(status -> jpaContractRepository.findIdsToTerminate(today));
+
+        int terminated = 0;
+        for (UUID id : ids) {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    ContractEntity contract = jpaContractRepository.findById(id).orElseThrow();
+                    contract.setContractStatus(ContractStatus.TERMINATED);
+                    jpaContractRepository.save(contract);
+                    deadlineSyncService.syncForContract(id);
+                });
+                terminated++;
+            } catch (RuntimeException e) {
+                log.error("Résiliation impossible pour le contrat {}", id, e);
+            }
+        }
+        log.info("{} contrat(s) passé(s) en statut TERMINATED", terminated);
     }
 
     // ACTIVE -> EXPIRED : date de fin dépassée et pas de reconduction automatique. Les échéances système sont alors closes.

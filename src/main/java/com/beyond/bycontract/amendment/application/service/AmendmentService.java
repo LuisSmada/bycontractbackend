@@ -12,7 +12,9 @@ import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
 import com.beyond.bycontract.deadline.application.service.DeadlineLinkService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.letter.infrastructure.pdf.LetterPdfRenderer;
 import com.beyond.bycontract.shared.exception.ConflictException;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
@@ -61,6 +63,7 @@ public class AmendmentService {
 
 	private final AmendmentRepository amendmentRepository;
 	private final DeadlineLinkService deadlineLinkService;
+	private final DeadlineEventService deadlineEventService;
 	private final ContractRepository contractRepository;
 	private final UserRepository userRepository;
 	private final ContractCounterpartyResolver counterpartyResolver;
@@ -94,7 +97,11 @@ public class AmendmentService {
 		Amendment amendment = Amendment.create(contractId, deadlineId, idRequester, number,
 				input.title() != null && !input.title().isBlank() ? input.title().trim() : text.title(),
 				hasSummary ? input.summary().trim() : null, input.effectiveDate(), changes, text.body(), text.plainText(), LocalDateTime.now(clock));
-		return toResponse(amendmentRepository.save(amendment), contract);
+		Amendment createdAmendment = amendmentRepository.save(amendment);
+		if (deadlineId != null) {
+			deadlineEventService.record(deadlineId, idRequester, DeadlineEventType.AMENDMENT_CREATED, "Avenant n°" + number + " créé : " + createdAmendment.getTitle() + ".");
+		}
+		return toResponse(createdAmendment, contract);
 	}
 
 	@Transactional(readOnly = true)

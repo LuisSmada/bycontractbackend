@@ -6,7 +6,9 @@ import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException
 import com.beyond.bycontract.contract.domain.model.Contract;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
+import com.beyond.bycontract.deadline.application.service.DeadlineEventService;
 import com.beyond.bycontract.deadline.application.service.DeadlineSyncService;
+import com.beyond.bycontract.deadline.domain.model.DeadlineEventType;
 import com.beyond.bycontract.notification.application.service.NotificationService;
 import com.beyond.bycontract.notification.domain.model.NotificationType;
 import com.beyond.bycontract.shared.exception.ResourceNotFoundException;
@@ -39,6 +41,7 @@ public class AmendmentApplier {
 	private final AmendmentRepository amendmentRepository;
 	private final ContractRepository contractRepository;
 	private final DeadlineSyncService deadlineSyncService;
+	private final DeadlineEventService deadlineEventService;
 	private final NotificationService notificationService;
 	private final ObjectMapper objectMapper;
 	private final Clock clock;
@@ -48,6 +51,7 @@ public class AmendmentApplier {
 			AmendmentRepository amendmentRepository,
 			ContractRepository contractRepository,
 			DeadlineSyncService deadlineSyncService,
+			DeadlineEventService deadlineEventService,
 			NotificationService notificationService,
 			ObjectMapper objectMapper,
 			Clock clock,
@@ -56,6 +60,7 @@ public class AmendmentApplier {
 		this.amendmentRepository = amendmentRepository;
 		this.contractRepository = contractRepository;
 		this.deadlineSyncService = deadlineSyncService;
+		this.deadlineEventService = deadlineEventService;
 		this.notificationService = notificationService;
 		this.objectMapper = objectMapper;
 		this.clock = clock;
@@ -124,8 +129,13 @@ public class AmendmentApplier {
 		amendment.markApplied(toJson(changes), LocalDateTime.now(clock));
 		amendmentRepository.save(amendment);
 
-		// Les échéances de fin, de reconduction et de préavis suivent les nouvelles conditions
+		// Les échéances dont la date ne correspond plus aux nouvelles conditions sont closes (RENEGOTIATED), puis celles du nouveau cycle sont créées
+		deadlineSyncService.supersedeOutdatedDeadlines(amendment.getContractId());
 		deadlineSyncService.syncForContract(amendment.getContractId());
+		if (amendment.getDeadlineId() != null) {
+			deadlineEventService.record(amendment.getDeadlineId(), null, DeadlineEventType.AMENDMENT_APPLIED,
+					"Avenant n°" + amendment.getNumber() + " appliqué au contrat" + (changes.isEmpty() ? "." : " : " + changes.size() + " condition(s) mise(s) à jour."));
+		}
 
 		notify(amendment, "Avenant appliqué : " + amendment.getTitle(),
 				changes.isEmpty() ? "L'avenant est en vigueur." : "L'avenant est en vigueur : " + changes.size() + " condition(s) du contrat mise(s) à jour.");
