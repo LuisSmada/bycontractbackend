@@ -106,8 +106,9 @@ class DeadlineEmailReminderIntegrationTest {
 			assertEquals(0, run(day));
 		}
 
-		// Préavis au 2026-12-31 : J-60 (1er novembre), J-30, J-7, jour J, puis un seul rappel de retard
-		assertEquals(List.of(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)), sendDays);
+		// Préavis au 2026-12-31 : J-60 (1er novembre), J-30, J-14, J-7, J-1, jour J, puis un seul rappel de retard
+		assertEquals(List.of(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 17), LocalDate.of(2026, 12, 24),
+				LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)), sendDays);
 	}
 
 	@Test
@@ -173,7 +174,7 @@ class DeadlineEmailReminderIntegrationTest {
 
 	@Test
 	void theUsersOwnReminderDaysAreUsed() {
-		preferences.update(owner, null, null, List.of(3, 14, 14));
+		preferences.update(owner, null, null, List.of(3, 14));
 
 		assertEquals(0, run(LocalDate.of(2026, 12, 1)));
 		assertEquals(1, run(LocalDate.of(2026, 12, 17)));

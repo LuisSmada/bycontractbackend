@@ -32,7 +32,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Rappels par e-mail des échéances ouvertes, aux jours choisis par l'utilisateur (par défaut 60, 30, 7 et le jour J avant l'échéance).
+ * Rappels par e-mail des échéances ouvertes, aux jours choisis par l'utilisateur (par défaut 60, 30, 14, 7, 1 et le jour J avant l'échéance).
  * <ul>
  *   <li>Un rappel n'est envoyé qu'une fois par jour de rappel et par date d'échéance (journal deadline_reminder_log) : relancer la
  *   tâche le même jour n'envoie rien, et une échéance décalée est de nouveau rappelée.</li>
