@@ -31,6 +31,8 @@ public class Contract {
 	private Boolean autoRenew;
 	//Montant du contract
 	private BigDecimal value;
+	// Devise de la valeur (et de tous les montants du contrat) ; jamais null
+	private ContractCurrency currency;
 	private ContractContent contractContent;
 	private LocalDateTime createdAt;
 	private LocalDateTime modifiedAt;
@@ -48,6 +50,18 @@ public class Contract {
 	private LocalDate terminationDate;
 	// Motif saisi par l'utilisateur lors de la résiliation (500 caractères au plus)
 	private String terminationReason;
+
+	private static void validateName(String name) {
+		if (name == null || name.isBlank()) {
+			throw new IllegalArgumentException("Le nom du contrat est obligatoire.");
+		}
+	}
+
+	private static void validateValue(BigDecimal value) {
+		if (value != null && value.signum() < 0) {
+			throw new IllegalArgumentException("La valeur du contrat ne peut pas être négative.");
+		}
+	}
 
 	private static void validateDates(LocalDate effectiveDate, LocalDate expirationDate) {
 		if (effectiveDate != null && expirationDate != null && expirationDate.isBefore(effectiveDate)) {
@@ -92,13 +106,15 @@ public class Contract {
 			UUID idCompany, UUID idParticularStakeholder,
 			UUID idAuthor, UUID idTemplate, LocalDate effectiveDate,
 			LocalDate expirationDate, Boolean autoRenew, Integer noticePeriodDays, Integer renewalPeriodMonths, BigDecimal value,
-			JsonNode body, String plainText
+						ContractCurrency currency, JsonNode body, String plainText
 	) {
+					validateName(name);
 		validateStakeholderXor(idCompany, idParticularStakeholder);
 		validateUserSettableStatus(contractStatus);
 		validateDates(effectiveDate, expirationDate);
 		validateNoticePeriod(noticePeriodDays);
 		validateRenewalPeriod(autoRenew, renewalPeriodMonths);
+					validateValue(value);
 
 		if (body == null && plainText == null) {
 			throw new IllegalArgumentException("Cannot create a contract without text");
@@ -119,6 +135,7 @@ public class Contract {
 				expirationDate,
 				autoRenew,
 				value,
+				currency != null ? currency : ContractCurrency.DEFAULT,
 				new ContractContent(body, plainText, null, now),
 				now,
 				now,
@@ -137,6 +154,9 @@ public class Contract {
 		if (contractStatus.isLocked()) {
 			throw new ContractStateException("Un contrat " + contractStatus + " ne peut plus être modifié.");
 		}
+		if (archived) {
+			throw new ContractStateException("Un contrat archivé ne peut pas être modifié : désarchivez-le d'abord.");
+		}
 	}
 
 	public void assertDeletable() {
@@ -145,7 +165,7 @@ public class Contract {
 		}
 	}
 
-	public void update(String newName, ContractType newContractType, ContractStatus newContractStatus, UUID newIdCompany, UUID newIdParticularStakeholder, LocalDate newEffectiveDate, LocalDate newExpirationDate, Boolean newAutoRenew, Integer newNoticePeriodDays, Integer newRenewalPeriodMonths, BigDecimal newValue, JsonNode newBody, String newPlainText) {
+	public void update(String newName, ContractType newContractType, ContractStatus newContractStatus, UUID newIdCompany, UUID newIdParticularStakeholder, LocalDate newEffectiveDate, LocalDate newExpirationDate, Boolean newAutoRenew, Integer newNoticePeriodDays, Integer newRenewalPeriodMonths, BigDecimal newValue, ContractCurrency newCurrency, JsonNode newBody, String newPlainText) {
 		assertEditable();
 
 		if (newIdCompany != null && newIdParticularStakeholder != null) {
@@ -162,6 +182,10 @@ public class Contract {
 		LocalDate finalExpirationDate = newExpirationDate != null ? newExpirationDate : this.expirationDate;
 		validateDates(finalEffectiveDate, finalExpirationDate);
 		validateNoticePeriod(newNoticePeriodDays);
+		validateValue(newValue);
+		if (newName != null) {
+			validateName(newName);
+		}
 
 		// Sans reconduction automatique, la durée de reconduction n'a plus de sens : on l'efface sauf si le client en envoie une (400)
 		Boolean finalAutoRenew = newAutoRenew != null ? newAutoRenew : this.autoRenew;
@@ -171,7 +195,7 @@ public class Contract {
 		}
 		validateRenewalPeriod(finalAutoRenew, finalRenewalPeriodMonths);
 
-		if (newName != null && !newName.trim().isEmpty()) {
+		if (newName != null) {
 			this.name = newName;
 		}
 
@@ -205,7 +229,12 @@ public class Contract {
 
 		this.renewalPeriodMonths = finalRenewalPeriodMonths;
 
-		if (newValue != null) {			this.value = newValue;
+		if (newValue != null) {
+			this.value = newValue;
+		}
+
+		if (newCurrency != null) {
+			this.currency = newCurrency;
 		}
 
 		if (newBody != null || newPlainText != null) {
@@ -373,9 +402,7 @@ public class Contract {
 		LocalDate finalExpiration = changes.expirationDate() != null ? changes.expirationDate() : this.expirationDate;
 		validateDates(this.effectiveDate, finalExpiration);
 		validateNoticePeriod(changes.noticePeriodDays());
-		if (changes.value() != null && changes.value().signum() < 0) {
-			throw new IllegalArgumentException("La valeur du contrat ne peut pas être négative.");
-		}
+		validateValue(changes.value());
 
 		Boolean finalAutoRenew = changes.autoRenew() != null ? changes.autoRenew() : this.autoRenew;
 		Integer finalRenewal = changes.renewalPeriodMonths() != null ? changes.renewalPeriodMonths() : this.renewalPeriodMonths;

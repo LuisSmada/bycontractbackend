@@ -1,5 +1,7 @@
 package com.beyond.bycontract.email.domain.model;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -15,8 +17,9 @@ public record DeadlineReminder(
 		LocalDate contractEndDate,
 		// Jours restants ; négatif si l'échéance est dépassée
 		long daysLeft,
-		// Argent qui se reconduit si rien n'est fait, null s'il n'y en a pas
+		// Argent qui se reconduit si rien n'est fait, null s'il n'y en a pas ; exprimé dans currency
 		BigDecimal amountAtStake,
+		ContractCurrency currency,
 		// Le préavis est une échéance dont le dépassement entraîne une reconduction
 		boolean noticeDeadline,
 		String deadlineUrl,

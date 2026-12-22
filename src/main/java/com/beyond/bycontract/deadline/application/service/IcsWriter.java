@@ -2,7 +2,6 @@ package com.beyond.bycontract.deadline.application.service;
 
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.domain.model.DeadlineType;
-import com.beyond.bycontract.shared.utils.EuroFormat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -54,7 +53,7 @@ public final class IcsWriter {
 	}
 
 	private static void addEvent(List<String> lines, DeadlineResponse deadline, Instant now) {
-		String summary = deadline.amountAtStake() == null ? deadline.title() : deadline.title() + " — " + EuroFormat.format(deadline.amountAtStake());
+		String summary = deadline.amountAtStake() == null ? deadline.title() : deadline.title() + " — " + deadline.currency().format(deadline.amountAtStake());
 
 		lines.add("BEGIN:VEVENT");
 		lines.add("UID:deadline-" + deadline.id() + "@bycontract");
@@ -95,7 +94,7 @@ public final class IcsWriter {
 			parts.add("Partie : " + deadline.party().name());
 		}
 		if (deadline.amountAtStake() != null) {
-			parts.add("Argent en jeu : " + EuroFormat.format(deadline.amountAtStake()));
+			parts.add("Argent en jeu : " + deadline.currency().format(deadline.amountAtStake()));
 		}
 		parts.add("Type : " + label(deadline.type()));
 		return String.join("\n", parts);

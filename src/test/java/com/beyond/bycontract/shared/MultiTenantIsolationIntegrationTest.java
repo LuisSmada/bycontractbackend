@@ -70,7 +70,7 @@ class MultiTenantIsolationIntegrationTest {
 	private CreateContractCommand contractCommand(UUID author, UUID company, UUID stakeholder, UUID template) {
 		return new CreateContractCommand("Contrat", author, company, stakeholder, template, "t",
 				new ObjectMapper().createObjectNode(), null, null, ContractType.SERVICE, ContractStatus.DRAFT,
-				null, false, null, null);
+				null, null, false, null, null);
 	}
 
 	@Test

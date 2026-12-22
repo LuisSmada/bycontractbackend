@@ -29,6 +29,8 @@ public class JpaUserDataPurger implements UserDataPurger {
 				.setParameter("user", idUser).executeUpdate();
 		delete("DELETE FROM DeadlineEntity d WHERE d.ownerId = :user", "user", idUser);
 		delete("DELETE FROM NotificationEntity n WHERE n.userId = :user", "user", idUser);
+		// Messages au support : supprimés avec le compte (droit à l'effacement)
+		delete("DELETE FROM SupportMessageEntity m WHERE m.userId = :user", "user", idUser);
 		delete("DELETE FROM LetterEntity l WHERE l.ownerId = :user", "user", idUser);
 		delete("DELETE FROM AmendmentEntity a WHERE a.ownerId = :user", "user", idUser);
 		if (!contractIds.isEmpty()) {

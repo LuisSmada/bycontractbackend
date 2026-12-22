@@ -198,7 +198,8 @@ class EngagementIntegrationTest {
 		assertEquals(11, digest.getValue().upcoming().get(0).daysLeft());
 		assertEquals("ACME SAS", digest.getValue().upcoming().get(0).partyName());
 		// 12 000 + 5 000, sans compter deux fois le contrat A, ni le contrat lointain
-		assertEquals(0, new BigDecimal("17000").compareTo(digest.getValue().amountAtStake()));
+		assertEquals(1, digest.getValue().amountsAtStake().size());
+		assertEquals(0, new BigDecimal("17000").compareTo(digest.getValue().amountsAtStake().get(0).value()));
 		verify(emailRepository, never()).sendWeeklyDigestEmail(eq("other@test.com"), anyString(), any(), anyString(), anyString());
 	}
 

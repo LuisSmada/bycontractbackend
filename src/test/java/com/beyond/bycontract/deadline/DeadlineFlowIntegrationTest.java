@@ -349,7 +349,7 @@ class DeadlineFlowIntegrationTest {
 		assertEquals(1, deadlineService.summary(owner).totalOpen());
 
 		contractService.updateContractById(new com.beyond.bycontract.contract.application.dto.UpdateContractCommand(
-				id, owner, null, null, null, null, null, null, null, null, null, null, null, null, null, true));
+				id, owner, null, null, null, null, null, null, null, null, null, null, null, null, null, null, true));
 
 		assertEquals(0, deadlineService.summary(owner).totalOpen());
 		assertEquals(DeadlineStatus.DISMISSED, deadlines(id).get(0).status());

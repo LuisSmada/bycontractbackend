@@ -1,7 +1,7 @@
 package com.beyond.bycontract.amendment.application.service;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
-import com.beyond.bycontract.shared.utils.EuroFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -30,6 +30,8 @@ public final class AmendmentGenerator {
 			String contractName,
 			String contractTypeLabel,
 			LocalDate contractEffectiveDate,
+			// Devise du contrat : un avenant ne la change pas
+			ContractCurrency currency,
 			// État du contrat au moment de la rédaction
 			ContractTerms before,
 			ContractTerms changes,
@@ -71,7 +73,7 @@ public final class AmendmentGenerator {
 		if (!changes.isEmpty()) {
 			StringBuilder modifications = new StringBuilder("Article " + article++ + " — Modifications");
 			for (Change change : changes) {
-				modifications.append("\n- ").append(sentence(change));
+				modifications.append("\n- ").append(sentence(change, in.currency()));
 			}
 			blocks.add(modifications.toString());
 		}
@@ -116,12 +118,12 @@ public final class AmendmentGenerator {
 		);
 	}
 
-	private static String sentence(Change change) {
+	private static String sentence(Change change, ContractCurrency currency) {
 		return switch (change.field()) {
 			case "expirationDate" -> "La date de fin (ou de prochaine reconduction) du contrat est fixée au " + DATE.format((LocalDate) change.after())
 					+ (change.before() == null ? "." : " (précédemment : " + DATE.format((LocalDate) change.before()) + ").");
-			case "value" -> "La valeur du contrat est fixée à " + EuroFormat.format((BigDecimal) change.after())
-					+ (change.before() == null ? "." : " (précédemment : " + EuroFormat.format((BigDecimal) change.before()) + ").");
+			case "value" -> "La valeur du contrat est fixée à " + currency.format((BigDecimal) change.after())
+					+ (change.before() == null ? "." : " (précédemment : " + currency.format((BigDecimal) change.before()) + ").");
 			case "noticePeriodDays" -> "Le préavis est fixé à " + change.after() + " jours"
 					+ (change.before() == null ? "." : " (précédemment : " + change.before() + " jours).");
 			case "autoRenew" -> Boolean.TRUE.equals(change.after())

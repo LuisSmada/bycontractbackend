@@ -10,4 +10,6 @@ public interface RetentionPurger {
 	int deleteNotificationsCreatedBefore(LocalDateTime limit);
 
 	int deleteAuditLogsCreatedBefore(LocalDateTime limit);
+
+	int deleteSupportMessagesCreatedBefore(LocalDateTime limit);
 }

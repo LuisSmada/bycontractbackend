@@ -1,5 +1,6 @@
 package com.beyond.bycontract.deadline.application.service;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
 import com.beyond.bycontract.deadline.domain.repository.DeadlineRepository;
@@ -18,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,6 +115,7 @@ public class WeeklyDigestService {
 		List<WeeklyDigest.Line> overdue = new ArrayList<>();
 		List<WeeklyDigest.Line> upcoming = new ArrayList<>();
 		Map<UUID, BigDecimal> valueByContract = new HashMap<>();
+		Map<UUID, ContractCurrency> currencyByContract = new HashMap<>();
 
 		for (DeadlineResponse deadline : deadlines) {
 			long daysLeft = deadline.daysLeft() == null ? 0 : deadline.daysLeft();
@@ -122,17 +125,25 @@ public class WeeklyDigestService {
 					deadline.contractName(),
 					deadline.party() == null ? null : deadline.party().name(),
 					daysLeft,
-					deadline.amountAtStake()
+					deadline.amountAtStake(),
+					deadline.currency()
 			);
 			(daysLeft < 0 ? overdue : upcoming).add(line);
 
 			// Un contrat n'est compté qu'une fois, même s'il a une échéance de préavis et une de reconduction
 			if (deadline.amountAtStake() != null) {
 				valueByContract.put(deadline.contractId(), deadline.amountAtStake());
+				currencyByContract.put(deadline.contractId(), deadline.currency());
 			}
 		}
 
-		BigDecimal total = valueByContract.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-		return new WeeklyDigest(overdue, upcoming, valueByContract.isEmpty() || total.signum() == 0 ? null : total);
+		// Jamais de somme entre devises : un total par devise
+		Map<ContractCurrency, BigDecimal> totals = new EnumMap<>(ContractCurrency.class);
+		valueByContract.forEach((contractId, value) -> totals.merge(currencyByContract.get(contractId), value, BigDecimal::add));
+		List<WeeklyDigest.Amount> amounts = totals.entrySet().stream()
+				.filter(entry -> entry.getValue().signum() != 0)
+				.map(entry -> new WeeklyDigest.Amount(entry.getKey(), entry.getValue()))
+				.toList();
+		return new WeeklyDigest(overdue, upcoming, amounts);
 	}
 }

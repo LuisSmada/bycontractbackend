@@ -1,6 +1,8 @@
 package com.beyond.bycontract.email;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.email.domain.model.DeadlineReminder;
+import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import jakarta.mail.BodyPart;
@@ -27,7 +29,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Rend vraiment les gabarits HTML et vérifie les en-têtes de désinscription. */
-@SpringBootTest
+@SpringBootTest(properties = "app.mail.from=noreply@example.com")
 class EmailTemplatesIntegrationTest {
 
 	private static final String UNSUBSCRIBE = "https://api.example.com/api/v1/email/unsubscribe?token=abc.def";
@@ -76,8 +78,80 @@ class EmailTemplatesIntegrationTest {
 
 	private static DeadlineReminder reminder(long daysLeft, boolean notice, BigDecimal amount) {
 		return new DeadlineReminder("Maintenance ACME : préavis à envoyer dans 14 jours", "Fin du préavis — Maintenance ACME", "Maintenance ACME", "ACME SAS",
-				LocalDate.of(2026, 12, 31), notice ? LocalDate.of(2027, 3, 31) : null, daysLeft, amount, notice,
+				LocalDate.of(2026, 12, 31), notice ? LocalDate.of(2027, 3, 31) : null, daysLeft, amount, ContractCurrency.EUR, notice,
 				"https://app.example.com/deadlines/1", "https://app.example.com/deadlines/1?action=letter", "https://app.example.com/deadlines/1?action=done");
+	}
+
+	private static String text(Part part) throws Exception {
+		if (part.isMimeType("text/plain")) {
+			return (String) part.getContent();
+		}
+		if (part.isMimeType("multipart/*")) {
+			Multipart multipart = (Multipart) part.getContent();
+			for (int i = 0; i < multipart.getCount(); i++) {
+				String found = text(multipart.getBodyPart(i));
+				if (found != null) {
+					return found;
+				}
+			}
+		}
+		return null;
+	}
+
+	private static SupportEmail supportEmail(String replyTo, String userName, String message) {
+		return new SupportEmail("support@example.com", replyTo, "Un problème technique", message, java.util.UUID.fromString("00000000-0000-0000-0000-000000000001"),
+				java.util.UUID.fromString("00000000-0000-0000-0000-000000000002"), userName, "/fr/contracts", "past_due", java.time.LocalDateTime.of(2026, 12, 21, 10, 30));
+	}
+
+	@Test
+	void theSupportEmailComesFromTheApplicationDomainWithTheAccountAsReplyTo() throws Exception {
+		emailRepository.sendSupportMessageEmail(supportEmail("ada@test.com", "Ada Lovelace", "Le PDF ne se télécharge pas."));
+
+		MimeMessage message = sentMessage();
+		assertEquals("[BYCONTRACT] Un problème technique", message.getSubject());
+		assertEquals("noreply@example.com", ((jakarta.mail.internet.InternetAddress) message.getFrom()[0]).getAddress());
+		assertEquals("support@example.com", ((jakarta.mail.internet.InternetAddress) message.getAllRecipients()[0]).getAddress());
+		assertEquals("ada@test.com", ((jakarta.mail.internet.InternetAddress) message.getReplyTo()[0]).getAddress());
+
+		String body = html(message);
+		assertTrue(body.contains("Le PDF ne se télécharge pas."));
+		assertTrue(body.contains("past_due"));
+		assertTrue(body.contains("/fr/contracts"));
+		assertTrue(body.contains("00000000-0000-0000-0000-000000000002"));
+		assertTrue(body.contains("00000000-0000-0000-0000-000000000001"));
+		assertTrue(text(message).startsWith("Le PDF ne se télécharge pas."));
+	}
+
+	@Test
+	void lineBreaksInTheMessageOrTheNameNeverCreateAHeaderAndHtmlIsEscaped() throws Exception {
+		emailRepository.sendSupportMessageEmail(supportEmail("ada@test.com", "Ada\r\nBcc: pirate@x.y",
+				"Bonjour\r\nBcc: x@y.z\n<script>alert(1)</script>"));
+
+		MimeMessage message = sentMessage();
+		assertNull(message.getHeader("Bcc"));
+		assertEquals("[BYCONTRACT] Un problème technique", message.getSubject());
+
+		String body = html(message);
+		assertFalse(body.contains("<script>"));
+		assertTrue(body.contains("&lt;script&gt;"));
+		// Le message reste lisible tel quel dans le corps
+		assertTrue(body.contains("Bcc: x@y.z"));
+	}
+
+	@Test
+	void anAccountAddressWithLineBreaksNeverCreatesAHeader() throws Exception {
+		emailRepository.sendSupportMessageEmail(supportEmail("ada@test.com\r\nBcc: pirate@x.y", "Ada", "Bonjour"));
+
+		MimeMessage message = sentMessage();
+		assertNull(message.getHeader("Bcc"));
+		assertNotNull(html(message));
+	}
+
+	@Test
+	void theSenderComesFromTheConfiguration() throws Exception {
+		emailRepository.sendDeadlineReminderEmail("ada@test.com", "Ada", reminder(7, false, null), UNSUBSCRIBE);
+
+		assertEquals("noreply@example.com", ((jakarta.mail.internet.InternetAddress) sentMessage().getFrom()[0]).getAddress());
 	}
 
 	@Test
@@ -122,7 +196,8 @@ class EmailTemplatesIntegrationTest {
 
 	@Test
 	void theWeeklyDigestAlsoCarriesTheUnsubscribeLinkAndHeaders() throws Exception {
-		WeeklyDigest digest = new WeeklyDigest(List.of(), List.of(new WeeklyDigest.Line(LocalDate.of(2026, 12, 31), "Fin du préavis", "Maintenance ACME", "ACME SAS", 14, new BigDecimal("12000"))), new BigDecimal("12000"));
+		WeeklyDigest digest = new WeeklyDigest(List.of(), List.of(new WeeklyDigest.Line(LocalDate.of(2026, 12, 31), "Fin du préavis", "Maintenance ACME", "ACME SAS", 14, new BigDecimal("12000"), ContractCurrency.EUR)),
+				List.of(new WeeklyDigest.Amount(ContractCurrency.EUR, new BigDecimal("12000"))));
 		emailRepository.sendWeeklyDigestEmail("ada@test.com", "Ada", digest, "https://app.example.com", UNSUBSCRIBE);
 
 		MimeMessage message = sentMessage();

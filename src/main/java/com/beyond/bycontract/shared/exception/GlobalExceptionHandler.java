@@ -121,6 +121,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return build(HttpStatus.BAD_REQUEST, "Paiement refusé", ex.getMessage(), "PAYMENT_FAILED");
 	}
 
+	// ***** 429 : trop de requêtes ********
+
+	@ExceptionHandler(TooManyRequestsException.class)
+	ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+				.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+				.body(new ErrorResponse(HttpStatus.TOO_MANY_REQUESTS.value(), "Trop de requêtes", ex.getMessage(), LocalDateTime.now(), "RATE_LIMITED"));
+	}
+
 	// ***** 409 : conflit avec l'état actuel ********
 
 	@ExceptionHandler({

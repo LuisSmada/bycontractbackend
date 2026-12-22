@@ -32,6 +32,8 @@ jobs:
       AWS_BUCKET_NAME: test
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
+      SPRING_MAIL_USERNAME: test@example.com
+      SUPPORT_EMAIL: support@example.com
       SPRING_MAIL_PAWSWORD: test
       STRIPE_API_SECRETKEY: sk_test_dummy
       STRIPE_WEBHOOK_SECRET: whsec_dummy

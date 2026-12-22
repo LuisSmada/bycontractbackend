@@ -1,5 +1,6 @@
 package com.beyond.bycontract.contract.application.dto;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.beyond.bycontract.signature.domain.model.SignatureRequestStatus;
@@ -21,6 +22,7 @@ public record FindContractResponse(
 		LocalDate expirationDate,
 		String name,
 		BigDecimal value,
+		ContractCurrency currency,
 		Integer version,
 		AuthorDto author,
 		CompanyDto company,

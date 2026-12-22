@@ -11,7 +11,7 @@ import com.beyond.bycontract.email.application.service.UnsubscribeService;
 import com.beyond.bycontract.email.domain.model.DeadlineReminder;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import com.beyond.bycontract.notification.domain.repository.ReminderLogRepository;
-import com.beyond.bycontract.shared.utils.EuroFormat;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -195,7 +195,7 @@ public class DeadlineEmailReminderService {
 		String deadlineUrl = frontendUrl + deadlinePath.replace("{id}", deadline.getId().toString());
 
 		DeadlineReminder reminder = new DeadlineReminder(
-				subject(deadline.getType(), response.contractName(), deadline.getTitle(), pending.daysLeft(), response.amountAtStake()),
+				subject(deadline.getType(), response.contractName(), deadline.getTitle(), pending.daysLeft(), response.amountAtStake(), response.currency()),
 				deadline.getTitle(),
 				response.contractName(),
 				response.party() == null ? null : response.party().name(),
@@ -203,6 +203,7 @@ public class DeadlineEmailReminderService {
 				notice && contract != null ? contract.getExpirationDate() : null,
 				pending.daysLeft(),
 				response.amountAtStake(),
+				response.currency(),
 				notice,
 				deadlineUrl,
 				deadlineUrl + "?action=letter",
@@ -214,10 +215,10 @@ public class DeadlineEmailReminderService {
 				pending.daysLeft() < 0 ? "Rappel de retard envoyé par e-mail." : "Rappel envoyé par e-mail (échéance dans " + pending.daysLeft() + " jour(s)).");
 	}
 
-	static String subject(DeadlineType type, String contractName, String title, long daysLeft, BigDecimal amount) {
+	static String subject(DeadlineType type, String contractName, String title, long daysLeft, BigDecimal amount, ContractCurrency currency) {
 		String contract = contractName == null ? "Contrat" : contractName;
 		String when = when(daysLeft);
-		String money = amount == null ? null : EuroFormat.format(amount);
+		String money = amount == null ? null : (currency == null ? ContractCurrency.DEFAULT : currency).format(amount);
 
 		return switch (type) {
 			case NOTICE_PERIOD -> daysLeft < 0

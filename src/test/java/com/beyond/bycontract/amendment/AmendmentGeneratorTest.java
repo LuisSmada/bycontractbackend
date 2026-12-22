@@ -1,6 +1,7 @@
 package com.beyond.bycontract.amendment;
 
 import com.beyond.bycontract.amendment.application.service.AmendmentGenerator;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -17,8 +18,19 @@ class AmendmentGeneratorTest {
 	private static final ContractTerms BEFORE = new ContractTerms(LocalDate.of(2027, 3, 31), new BigDecimal("12000"), 90, true, 12);
 
 	private AmendmentGenerator.Input input(ContractTerms changes, String summary, LocalDate effectiveDate) {
-		return new AmendmentGenerator.Input(2, "Contrat de prestation", "Prestation de services", LocalDate.of(2026, 11, 29),
+		return new AmendmentGenerator.Input(2, "Contrat de prestation", "Prestation de services", LocalDate.of(2026, 11, 29), ContractCurrency.EUR,
 				BEFORE, changes, "Jeanne Durand", "ACME SAS", "Marc Contact", summary, effectiveDate, LocalDate.of(2026, 12, 1));
+	}
+
+	@Test
+	void theAmountsOfTheAmendmentAreWrittenInTheCurrencyOfTheContract() {
+		AmendmentGenerator.Input pounds = new AmendmentGenerator.Input(1, "Lease", "Bail", LocalDate.of(2026, 11, 29), ContractCurrency.GBP,
+				BEFORE, new ContractTerms(null, new BigDecimal("15000"), null, null, null), "Jeanne Durand", "ACME Ltd", null, null, null, LocalDate.of(2026, 12, 1));
+
+		String text = AmendmentGenerator.generate(pounds, MAPPER).plainText();
+
+		assertTrue(text.contains("15\u00a0000\u00a0£ (précédemment : 12\u00a0000\u00a0£)"));
+		assertFalse(text.contains("€"));
 	}
 
 	@Test

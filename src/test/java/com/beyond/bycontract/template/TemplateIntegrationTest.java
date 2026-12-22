@@ -188,7 +188,7 @@ class TemplateIntegrationTest {
 
 	private CreateContractCommand contract(UUID author, UUID company, UUID template) throws Exception {
 		return new CreateContractCommand("Contrat", author, company, null, template, "t", body("x"), null, null,
-				ContractType.SERVICE, ContractStatus.DRAFT, null, false, null, null);
+				ContractType.SERVICE, ContractStatus.DRAFT, null, null, false, null, null);
 	}
 
 	// ---------- Type de contrat ----------

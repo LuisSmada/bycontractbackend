@@ -110,6 +110,8 @@ class PrivacyIntegrationTest {
 		assertEquals(1, ((List<?>) export.get("deadlines")).size());
 
 		Map<String, Object> contract = list0(export.get("contracts"));
+		// La devise du contrat fait partie de l'export (EUR par défaut pour une ligne créée sans devise)
+		assertEquals("EUR", contract.get("currency"));
 		Map<?, ?> content = (Map<?, ?>) contract.get("content");
 		assertEquals("texte du contrat", content.get("plainText"));
 		assertEquals(true, content.get("hasSignedPdf"));

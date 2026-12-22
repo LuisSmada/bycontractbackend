@@ -118,6 +118,7 @@ public class ContractService {
 				command.noticePeriodDays(),
 				command.renewalPeriodMonths(),
 				command.value(),
+				command.currency(),
 				command.bodyJson(),
 				command.bodyText()
 		);
@@ -137,6 +138,7 @@ public class ContractService {
 				savedContract.getExpirationDate(),
 				savedContract.getIdTemplate(),
 				savedContract.getValue(),
+				savedContract.getCurrency(),
 				savedContract.isArchived(),
 				savedContract.getAutoRenew(),
 				savedContract.getNoticePeriodDays(),
@@ -245,6 +247,7 @@ public class ContractService {
 					contract.getExpirationDate(),
 					contract.getIdTemplate(),
 					contract.getValue(),
+					contract.getCurrency(),
 					contract.isArchived(),
 					contract.getAutoRenew(),
 					contract.getNoticePeriodDays(),
@@ -312,6 +315,7 @@ public class ContractService {
 				contract.getExpirationDate(),
 				contract.getName(),
 				contract.getValue(),
+				contract.getCurrency(),
 				contract.getVersion(),
 				new FindContractResponse.AuthorDto(author.getId(), author.getFirstName(), author.getLastName()),
 				companyDto,
@@ -358,6 +362,7 @@ public class ContractService {
 				|| command.expirationDate() != null
 				|| command.contractType() != null
 				|| command.value() != null
+				|| command.currency() != null
 				|| command.autoRenew() != null
 				|| command.renewalPeriodMonths() != null
 				|| command.noticePeriodDays() != null;
@@ -371,8 +376,13 @@ public class ContractService {
 			throw new ContractStateException("Le contrat est en cours de signature : repassez-le en brouillon ou en relecture pour le modifier.");
 		}
 
+		// Désarchiver est la seule modification d'un contrat archivé : elle passe avant les autres champs de la même requête
+		if (Boolean.FALSE.equals(command.archived()) && contract.isArchived()) {
+			contract.changeArchived(false);
+		}
+
 		if (hasContractChanges) {
-			// Refus avant tout accès aux parties : un contrat verrouillé n'est jamais modifiable
+			// Refus avant tout accès aux parties : un contrat verrouillé ou archivé n'est jamais modifiable
 			contract.assertEditable();
 
 			if (command.idCompany() != null) {
@@ -398,6 +408,7 @@ public class ContractService {
 					command.noticePeriodDays(),
 					command.renewalPeriodMonths(),
 					command.value(),
+					command.currency(),
 					command.bodyJson(),
 					command.bodyText()
 			);

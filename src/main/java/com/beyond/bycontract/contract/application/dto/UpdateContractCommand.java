@@ -1,5 +1,6 @@
 package com.beyond.bycontract.contract.application.dto;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,6 +24,8 @@ public record UpdateContractCommand (
          ContractType contractType,
          ContractStatus contractStatus,
         BigDecimal value,
+        // Null : devise inchangée
+        ContractCurrency currency,
         Boolean autoRenew,
         Integer noticePeriodDays,
         Integer renewalPeriodMonths,

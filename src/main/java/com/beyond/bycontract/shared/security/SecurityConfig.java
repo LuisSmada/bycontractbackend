@@ -75,6 +75,8 @@ public class SecurityConfig {
 		// Autoriser Next.js à nous envoyer le JWT via l'en-tête "Authorization" et du JSON via "Content-Type"
 //		corsConfiguration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type"));
 		corsConfiguration.setAllowedHeaders(List.of("*"));
+		// Sans cela, un front sur un autre domaine ne peut pas lire Retry-After (réponses 429)
+		corsConfiguration.setExposedHeaders(List.of("Retry-After"));
 
 		//Authorize the cookie transport because by defautl navigators don't accept to attach cookie on requests from two differents ports
 		corsConfiguration.setAllowCredentials(true);

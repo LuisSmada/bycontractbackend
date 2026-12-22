@@ -20,7 +20,7 @@ class ContractTest {
 		ContractContent content = new ContractContent(JsonNodeFactory.instance.objectNode(), "texte", null, LocalDateTime.now());
 		return new Contract(UUID.randomUUID(), "Contrat", ContractType.SERVICE, status,
 				UUID.randomUUID(), null, UUID.randomUUID(), null,
-				effectiveDate, effectiveDate.plusMonths(12), false, null,
+				effectiveDate, effectiveDate.plusMonths(12), false, null, ContractCurrency.EUR,
 				content, LocalDateTime.now(), LocalDateTime.now(), 0, false, null, null, null, null, null, null);
 	}
 
@@ -29,14 +29,14 @@ class ContractTest {
 	}
 
 	private static void rename(Contract contract, ContractStatus newStatus) {
-		contract.update("Nouveau nom", null, newStatus, null, null, null, null, null, null, null, null, null, null);
+		contract.update("Nouveau nom", null, newStatus, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	@Test
 	void createRejectsStatusesOnlyTheServerCanSet() {
 		for (ContractStatus status : new ContractStatus[]{ContractStatus.SIGNED, ContractStatus.ACTIVE, ContractStatus.EXPIRED, ContractStatus.TERMINATED}) {
 			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, status,
-					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, null,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, null, null,
 					JsonNodeFactory.instance.objectNode(), "texte"));
 		}
 	}
@@ -45,25 +45,25 @@ class ContractTest {
 	void renewalPeriodRequiresAutoRenewAndStaysWithinBounds() {
 		for (int invalid : new int[]{0, 121}) {
 			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
-					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, null, invalid, null,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, null, invalid, null, null,
 					JsonNodeFactory.instance.objectNode(), "texte"));
 		}
 		// Sans reconduction automatique : 400
 		assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
-				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), false, null, 12, null,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), false, null, 12, null, null,
 				JsonNodeFactory.instance.objectNode(), "texte"));
 		assertThrows(IllegalArgumentException.class, () -> contractWith(ContractStatus.DRAFT)
-				.update(null, null, null, null, null, null, null, null, null, 12, null, null, null));
+				.update(null, null, null, null, null, null, null, null, null, 12, null, null, null, null));
 	}
 
 	@Test
 	void switchingAutoRenewOffClearsTheStoredRenewalPeriod() {
 		Contract contract = contractWith(ContractStatus.DRAFT);
-		contract.update(null, null, null, null, null, null, null, true, null, 12, null, null, null);
+		contract.update(null, null, null, null, null, null, null, true, null, 12, null, null, null, null);
 		assertEquals(12, contract.getRenewalPeriodMonths());
 
 		// Partiel : le client ne mentionne pas la durée
-		contract.update(null, null, null, null, null, null, null, false, null, null, null, null, null);
+		contract.update(null, null, null, null, null, null, null, false, null, null, null, null, null, null);
 		assertFalse(contract.getAutoRenew());
 		assertNull(contract.getRenewalPeriodMonths());
 	}
@@ -71,7 +71,7 @@ class ContractTest {
 	@Test
 	void createKeepsExpirationDateWhenAutoRenew() {
 		Contract contract = Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
-				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, 30, 12, null,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.plusYears(1), true, 30, 12, null, null,
 				JsonNodeFactory.instance.objectNode(), "texte");
 
 		assertEquals(TODAY.plusYears(1), contract.getExpirationDate());
@@ -83,7 +83,7 @@ class ContractTest {
 	@Test
 	void createRejectsExpirationBeforeEffectiveDate() {
 		assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
-				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.minusDays(1), false, null, null, null,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, TODAY.minusDays(1), false, null, null, null, null,
 				JsonNodeFactory.instance.objectNode(), "texte"));
 	}
 
@@ -91,7 +91,7 @@ class ContractTest {
 	void createRejectsInvalidNoticePeriod() {
 		for (int invalid : new int[]{-1, Contract.MAX_NOTICE_PERIOD_DAYS + 1}) {
 			assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
-					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, invalid, null, null,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, invalid, null, null, null,
 					JsonNodeFactory.instance.objectNode(), "texte"));
 		}
 	}
@@ -140,7 +140,7 @@ class ContractTest {
 		Contract contract = contractWith(ContractStatus.DRAFT);
 		LocalDate expiration = contract.getExpirationDate();
 
-		contract.update(null, null, null, null, null, null, null, true, 45, null, null, null, null);
+		contract.update(null, null, null, null, null, null, null, true, 45, null, null, null, null, null);
 
 		assertTrue(contract.getAutoRenew());
 		assertEquals(expiration, contract.getExpirationDate());
@@ -153,8 +153,71 @@ class ContractTest {
 		Contract contract = contractWith(ContractStatus.DRAFT);
 
 		assertThrows(IllegalArgumentException.class, () ->
-				contract.update("Autre", null, null, null, null, null, contract.getEffectiveDate().minusDays(1), null, null, null, null, null, null));
+				contract.update("Autre", null, null, null, null, null, contract.getEffectiveDate().minusDays(1), null, null, null, null, null, null, null));
 		assertEquals("Contrat", contract.getName());
+	}
+
+	@Test
+	void currencyDefaultsToEuroAndOnlyChangesWhenProvided() {
+		Contract contract = Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, null, null,
+				JsonNodeFactory.instance.objectNode(), "texte");
+		assertEquals(ContractCurrency.EUR, contract.getCurrency());
+
+		contract.update(null, null, null, null, null, null, null, null, null, null, null, ContractCurrency.CHF, null, null);
+		assertEquals(ContractCurrency.CHF, contract.getCurrency());
+
+		contract.update("Renommé", null, null, null, null, null, null, null, null, null, null, null, null, null);
+		assertEquals(ContractCurrency.CHF, contract.getCurrency());
+	}
+
+	@Test
+	void parseAcceptsTheSixCurrenciesAndRejectsTheOthersInFrench() {
+		for (String code : new String[]{"EUR", "gbp", " USD ", "CAD", "AUD", "chf"}) {
+			assertNotNull(ContractCurrency.parse(code));
+		}
+		IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class, () -> ContractCurrency.parse("JPY"));
+		assertEquals("Devise inconnue : choisissez parmi EUR, GBP, USD, CAD, AUD, CHF.", unknown.getMessage());
+		assertThrows(IllegalArgumentException.class, () -> ContractCurrency.parse(""));
+	}
+
+	@Test
+	void formatKeepsTheSymbolOfEachCurrency() {
+		java.math.BigDecimal amount = new java.math.BigDecimal("12000");
+		assertEquals("12\u00a0000\u00a0€", ContractCurrency.EUR.format(amount));
+		assertEquals("12\u00a0000\u00a0£", ContractCurrency.GBP.format(amount));
+		assertEquals("12\u00a0000\u00a0$US", ContractCurrency.USD.format(amount));
+		assertEquals("12\u00a0000\u00a0CHF", ContractCurrency.CHF.format(amount));
+	}
+
+	@Test
+	void createAndUpdateRejectInvalidNameAndNegativeValue() {
+		for (String blank : new String[]{null, "", "   "}) {
+			assertThrows(IllegalArgumentException.class, () -> Contract.create(blank, ContractType.NDA, ContractStatus.DRAFT,
+					UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, null, null,
+					JsonNodeFactory.instance.objectNode(), "texte"));
+		}
+		assertThrows(IllegalArgumentException.class, () -> Contract.create("c", ContractType.NDA, ContractStatus.DRAFT,
+				UUID.randomUUID(), null, UUID.randomUUID(), null, TODAY, null, false, null, null, new java.math.BigDecimal("-1"), null,
+				JsonNodeFactory.instance.objectNode(), "texte"));
+
+		Contract contract = contractWith(ContractStatus.DRAFT);
+		assertThrows(IllegalArgumentException.class, () -> contract.update("  ", null, null, null, null, null, null, null, null, null, null, null, null, null));
+		assertThrows(IllegalArgumentException.class, () -> contract.update(null, null, null, null, null, null, null, null, null, null, new java.math.BigDecimal("-0.01"), null, null, null));
+		assertEquals("Contrat", contract.getName());
+	}
+
+	@Test
+	void anArchivedContractCannotBeEditedUntilItIsUnarchived() {
+		Contract contract = contractWith(ContractStatus.DRAFT);
+		contract.changeArchived(true);
+
+		assertThrows(ContractStateException.class, () -> rename(contract, null));
+		assertThrows(ContractStateException.class, contract::assertEditable);
+
+		contract.changeArchived(false);
+		rename(contract, null);
+		assertEquals("Nouveau nom", contract.getName());
 	}
 
 	@ParameterizedTest

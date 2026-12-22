@@ -23,6 +23,7 @@ public class WebConfig implements WebMvcConfigurer {
 				.excludePathPatterns(
 						"/api/v1/auth/**",
 						"/api/v1/subscriptions/**", // doit rester accessible pour se (ré)abonner
+						"/api/v1/support/**", // un compte impayé ou en lecture seule doit pouvoir contacter le support
 						"/api/v1/webhooks/**",
 						"/api/v1/users/**", // profil, mot de passe, suppression de compte : toujours possibles
 						"/api/v1/notifications/**" // marquer comme lu reste possible en lecture seule

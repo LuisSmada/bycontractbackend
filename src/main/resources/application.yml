@@ -1,0 +1,132 @@
+spring:
+  application:
+    name: bycontractbackend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: ${HIBERNATE_DDL_AUTO:update}
+  # Flyway s'exécute avant Hibernate. baseline-version=0 : sur une base existante sans historique Flyway, V1 est bien appliquée.
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 0
+  # Turn off the spring boot banner ("off" entre guillemets : sinon YAML le lit comme un booléen)
+  main:
+    banner-mode: "off"
+  # When Spring detects a non-correct field, it throws an exception
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  # Limite d'upload de fichiers
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${UPLOAD_MAX_REQUEST_SIZE:10MB}
+  # Configuration Email
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME}
+    # Mot de passe d'application Gmail (sans espaces)
+    password: ${SPRING_MAIL_PAWSWORD}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+server:
+  port: ${PORT:8080}
+  # Derrière un proxy/load balancer : définir SERVER_FORWARD_HEADERS_STRATEGY=native pour lire la vraie IP
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
+
+application:
+  # Cookie Secure par défaut (HTTPS). En local en HTTP : COOKIE_SECURE=false
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    same-site: ${COOKIE_SAME_SITE:Lax}
+  security:
+    jwt:
+      secret-key: ${JWT_SECRET}
+      # Expiration en millisecondes (défaut : 1 jour = 86400000 ms)
+      expiration: ${JWT_EXPIRATION_MS:86400000}
+  cors:
+    allowed-origins: ${FRONTEND_URL:http://localhost:3000}
+
+# Documentation de l'API (Swagger) : désactivée par défaut, à n'activer qu'en local (SWAGGER_ENABLED=true)
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+
+logging:
+  level:
+    # Reduce logging level
+    root: warn
+    com.beyond.bycontract: ${LOG_LEVEL:info}
+
+# Configuration Amazon S3
+aws:
+  s3:
+    bucket-name: ${AWS_BUCKET_NAME}
+    region: ${AWS_REGION:eu-north-1}
+    # Endpoint S3 compatible (MinIO en local/CI). Vide = AWS S3
+    endpoint: "${AWS_S3_ENDPOINT:}"
+  # Identifiants AWS
+  credentials:
+    access-key: ${AWS_ACCESS_KEY_ID}
+    secret-key: ${AWS_SECRET_ACCESS_KEY}
+
+# Configuration Stripe
+stripe:
+  api:
+    secretKey: ${STRIPE_API_SECRETKEY}
+  webhook:
+    secret: ${STRIPE_WEBHOOK_SECRET}
+
+# Configuration DocuSeal (signature électronique)
+docuseal:
+  # Serveur EU par défaut : https://api.docuseal.eu (global : https://api.docuseal.com)
+  base-url: ${DOCUSEAL_BASE_URL:https://api.docuseal.eu}
+  api-key: "${DOCUSEAL_API_KEY:}"
+  # Secret du webhook (whsec_...) ; sans lui, tous les webhooks DocuSeal sont rejetés
+  webhook-secret: "${DOCUSEAL_WEBHOOK_SECRET:}"
+  # Durée de validité d'une demande de signature
+  expire-days: ${DOCUSEAL_EXPIRE_DAYS:30}
+
+app:
+  # URL publique de cette API (liens des e-mails, images des contrats)
+  api-base-url: ${APP_API_BASE_URL:http://localhost:8080}
+  mail:
+    # Adresse d'expéditeur affichée dans les e-mails ; par défaut, le compte d'envoi
+    from: ${MAIL_FROM:${SPRING_MAIL_USERNAME}}
+  # E-mails : secret de signature des liens de désinscription (par défaut, celui du JWT)
+  unsubscribe:
+    secret: ${UNSUBSCRIBE_SECRET:${JWT_SECRET}}
+  # Chemin de la page d'une échéance dans le front
+  frontend:
+    deadline-path: "${FRONTEND_DEADLINE_PATH:/deadlines/{id}}"
+  # RGPD : version en vigueur des CGU / de la politique de confidentialité (à changer à chaque mise à jour pour redemander l'acceptation)
+  legal:
+    terms-version: ${LEGAL_TERMS_VERSION:2026-11}
+  # RGPD : durées de conservation (en jours)
+  retention:
+    notifications-days: ${RETENTION_NOTIFICATIONS_DAYS:365}
+    audit-log-days: ${RETENTION_AUDIT_LOG_DAYS:365}
+    support-messages-days: ${RETENTION_SUPPORT_MESSAGES_DAYS:365}
+  # Messages envoyés au support par les utilisateurs connectés
+  support:
+    # Adresse qui reçoit ces messages
+    email: ${SUPPORT_EMAIL}
+    # Limites par utilisateur (au-delà : 429 avec Retry-After)
+    rate-limit:
+      per-hour: ${SUPPORT_RATE_LIMIT_PER_HOUR:5}
+      per-day: ${SUPPORT_RATE_LIMIT_PER_DAY:20}
+  security:
+    # Limitation des tentatives sur les routes /auth (anti force brute), par adresse IP et par minute
+    rate-limit:
+      auth-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:10}
