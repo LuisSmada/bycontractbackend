@@ -9,6 +9,7 @@ import com.beyond.bycontract.company.domain.repository.ParticularStakeholderRepo
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
@@ -150,16 +151,23 @@ public class DeadlineService {
 				.map(deadline -> toResponses(List.of(deadline)).get(0))
 				.orElse(null);
 
-		DeadlineSummaryResponse.AmountAtStake amountAtStake = computeAmountAtStake(open, today);
+		List<DeadlineSummaryResponse.AmountByCurrency> byCurrency = computeAmountAtStakeByCurrency(open, today);
+		// Ancien champ : uniquement les euros, jamais un mélange de devises
+		DeadlineSummaryResponse.AmountAtStake amountAtStake = byCurrency.stream()
+				.filter(amounts -> amounts.currency() == ContractCurrency.EUR)
+				.findFirst()
+				.map(amounts -> new DeadlineSummaryResponse.AmountAtStake(amounts.overdue(), amounts.urgent(), amounts.upcoming(), amounts.total()))
+				.orElseGet(() -> new DeadlineSummaryResponse.AmountAtStake(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
 
-		return new DeadlineSummaryResponse(overdue, urgent, upcoming, open.size(), next, amountAtStake);
+		return new DeadlineSummaryResponse(overdue, urgent, upcoming, open.size(), next, amountAtStake, byCurrency);
 	}
 
 	/**
 	 * L'argent qui se reconduit : la valeur du contrat, comptée une seule fois par contrat (reconduction et préavis du même
 	 * contrat désignent la même somme), au moment de sa première échéance de reconduction ou de préavis encore ouverte.
+	 * Les montants ne sont jamais additionnés d'une devise à l'autre : un total par devise.
 	 */
-	private DeadlineSummaryResponse.AmountAtStake computeAmountAtStake(List<Deadline> open, LocalDate today) {
+	private List<DeadlineSummaryResponse.AmountByCurrency> computeAmountAtStakeByCurrency(List<Deadline> open, LocalDate today) {
 		Map<UUID, LocalDate> firstDueByContract = new java.util.HashMap<>();
 		for (Deadline deadline : open) {
 			if (isMoneyBearing(deadline.getType())) {
@@ -167,27 +175,29 @@ public class DeadlineService {
 			}
 		}
 		if (firstDueByContract.isEmpty()) {
-			return new DeadlineSummaryResponse.AmountAtStake(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+			return List.of();
 		}
 
-		BigDecimal overdue = BigDecimal.ZERO;
-		BigDecimal urgent = BigDecimal.ZERO;
-		BigDecimal upcoming = BigDecimal.ZERO;
-		BigDecimal total = BigDecimal.ZERO;
+		Map<ContractCurrency, BigDecimal[]> byCurrency = new java.util.EnumMap<>(ContractCurrency.class);
 		for (Contract contract : contractRepository.getContractsByIds(firstDueByContract.keySet())) {
 			if (contract.getValue() == null) {
 				continue;
 			}
-			total = total.add(contract.getValue());
+			// [overdue, urgent, upcoming, total]
+			BigDecimal[] amounts = byCurrency.computeIfAbsent(contract.getCurrency(),
+					currency -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+			amounts[3] = amounts[3].add(contract.getValue());
 			switch (DeadlineUrgency.fromDaysLeft(ChronoUnit.DAYS.between(today, firstDueByContract.get(contract.getId())))) {
-				case OVERDUE -> overdue = overdue.add(contract.getValue());
-				case URGENT -> urgent = urgent.add(contract.getValue());
-				case UPCOMING -> upcoming = upcoming.add(contract.getValue());
+				case OVERDUE -> amounts[0] = amounts[0].add(contract.getValue());
+				case URGENT -> amounts[1] = amounts[1].add(contract.getValue());
+				case UPCOMING -> amounts[2] = amounts[2].add(contract.getValue());
 				case LATER -> {
 				}
 			}
 		}
-		return new DeadlineSummaryResponse.AmountAtStake(overdue, urgent, upcoming, total);
+		return byCurrency.entrySet().stream()
+				.map(entry -> new DeadlineSummaryResponse.AmountByCurrency(entry.getKey(), entry.getValue()[0], entry.getValue()[1], entry.getValue()[2], entry.getValue()[3]))
+				.toList();
 	}
 
 	static boolean isMoneyBearing(DeadlineType type) {
@@ -451,6 +461,7 @@ public class DeadlineService {
 					daysLeft,
 					daysLeft == null ? null : DeadlineUrgency.fromDaysLeft(daysLeft),
 					contract != null ? contract.getValue() : null,
+					contract != null ? contract.getCurrency() : null,
 					contract != null && deadline.isOpen() && isMoneyBearing(deadline.getType()) ? contract.getValue() : null,
 					deadline.getCreatedAt(),
 					deadline.getModifiedAt()

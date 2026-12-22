@@ -2,6 +2,7 @@ package com.beyond.bycontract.contract.infrastructure.entity;
 
 import com.beyond.bycontract.company.infrastructure.entity.CompanyEntity;
 import com.beyond.bycontract.company.infrastructure.entity.ParticularStakeholderEntity;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.beyond.bycontract.template.infrastructure.entity.TemplateEntity;
@@ -91,6 +92,11 @@ public class ContractEntity {
 	//Montant du contract
 	@Column(precision = 12, scale = 2)
 	private BigDecimal value;
+
+	// Le défaut SQL couvre les insertions directes (scripts, jeux de test) qui ne renseignent pas la devise
+	@Enumerated(EnumType.STRING)
+	@Column(name = "currency", columnDefinition = "varchar(3) not null default 'EUR'")
+	private ContractCurrency currency;
 
 	@OneToOne(mappedBy = "contract", cascade = CascadeType.ALL, fetch = FetchType.LAZY, optional = false)
 	private ContractContentEntity content;

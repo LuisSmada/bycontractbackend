@@ -1,5 +1,6 @@
 package com.beyond.bycontract.contract.application.dto;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.beyond.bycontract.signature.domain.model.SignatureRequestStatus;
@@ -23,6 +24,7 @@ public record ContractResponse(
 		LocalDate expirationDate,
 		UUID idTemplate,
 		BigDecimal value,
+		ContractCurrency currency,
 		Boolean archived,
 		Boolean autoRenew,
 		Integer noticePeriodDays,

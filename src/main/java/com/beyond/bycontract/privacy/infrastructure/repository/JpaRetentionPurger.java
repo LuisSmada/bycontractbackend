@@ -30,4 +30,10 @@ public class JpaRetentionPurger implements RetentionPurger {
 		return em.createQuery("DELETE FROM PrivacyAuditLogEntity l WHERE l.createdAt < :limit")
 				.setParameter("limit", limit).executeUpdate();
 	}
+
+	@Override
+	public int deleteSupportMessagesCreatedBefore(LocalDateTime limit) {
+		return em.createQuery("DELETE FROM SupportMessageEntity m WHERE m.createdAt < :limit")
+				.setParameter("limit", limit).executeUpdate();
+	}
 }

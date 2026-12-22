@@ -13,7 +13,8 @@ import java.time.LocalDateTime;
  * Applique les durées de conservation :
  * - jetons de réinitialisation de mot de passe expirés ;
  * - notifications de plus de {@code app.retention.notifications-days} jours ;
- * - journal d'audit RGPD de plus de {@code app.retention.audit-log-days} jours.
+ * - journal d'audit RGPD de plus de {@code app.retention.audit-log-days} jours ;
+ * - messages au support de plus de {@code app.retention.support-messages-days} jours.
  * Les inscriptions non confirmées expirées sont déjà purgées par RegistrationOtpService.
  */
 @Service
@@ -24,17 +25,20 @@ public class DataRetentionService {
 	private final Clock clock;
 	private final int notificationsDays;
 	private final int auditLogDays;
+	private final int supportMessagesDays;
 
 	public DataRetentionService(
 			RetentionPurger purger,
 			Clock clock,
 			@Value("${app.retention.notifications-days:365}") int notificationsDays,
-			@Value("${app.retention.audit-log-days:365}") int auditLogDays
+			@Value("${app.retention.audit-log-days:365}") int auditLogDays,
+			@Value("${app.retention.support-messages-days:365}") int supportMessagesDays
 	) {
 		this.purger = purger;
 		this.clock = clock;
 		this.notificationsDays = notificationsDays;
 		this.auditLogDays = auditLogDays;
+		this.supportMessagesDays = supportMessagesDays;
 	}
 
 	@Transactional
@@ -46,7 +50,8 @@ public class DataRetentionService {
 		int tokens = purger.deleteExpiredPasswordResetTokens(LocalDateTime.now());
 		int notifications = purger.deleteNotificationsCreatedBefore(now.minusDays(notificationsDays));
 		int auditLogs = purger.deleteAuditLogsCreatedBefore(now.minusDays(auditLogDays));
+		int supportMessages = purger.deleteSupportMessagesCreatedBefore(now.minusDays(supportMessagesDays));
 
-		log.info("Conservation des données : {} jeton(s), {} notification(s), {} ligne(s) d'audit supprimé(s)", tokens, notifications, auditLogs);
+		log.info("Conservation des données : {} jeton(s), {} notification(s), {} ligne(s) d'audit, {} message(s) au support supprimé(s)", tokens, notifications, auditLogs, supportMessages);
 	}
 }

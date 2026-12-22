@@ -2,6 +2,7 @@ package com.beyond.bycontract.contract.presentation.dto;
 
 import com.beyond.bycontract.contract.application.dto.UpdateContractCommand;
 import com.beyond.bycontract.contract.domain.model.Contract;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractType;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -26,8 +27,10 @@ public record UpdateContractRequest(
         ContractType contractType,
         ContractStatus status,
         BigDecimal value,
+        // Code ISO (EUR, GBP, USD, CAD, AUD, CHF) ; absent : devise inchangée
+        String currency,
         Boolean autoRenew,
-        @Min(0) @Max(Contract.MAX_NOTICE_PERIOD_DAYS) Integer noticePeriodDays,
+        Integer noticePeriodDays,
         @Min(1) @Max(Contract.MAX_RENEWAL_PERIOD_MONTHS) Integer renewalPeriodMonths,
         Boolean archived
 ) {
@@ -51,6 +54,7 @@ public record UpdateContractRequest(
                 this.contractType(),
                 this.status(),
                 this.value(),
+                this.currency == null ? null : ContractCurrency.parse(this.currency),
                 this.autoRenew(),
                 this.noticePeriodDays(),
                 this.renewalPeriodMonths(),

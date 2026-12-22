@@ -23,6 +23,7 @@ Ce document décrit comment le backend traite les données personnelles. Il sert
 | Inscription en attente (email, code OTP haché) | Vérifier l'email | Contrat | 10 minutes, purge quotidienne |
 | Jeton de réinitialisation du mot de passe (haché SHA-256) | Récupération de compte | Contrat | 15 minutes, purge quotidienne |
 | Journal d'audit RGPD (référence technique, action, date : export, suppression, changement de mot de passe, acceptation des CGU) | Responsabilité (art. 5.2) | Intérêt légitime | 365 jours (`RETENTION_AUDIT_LOG_DAYS`) |
+| Messages au support (catégorie, texte, chemin de la page, date, statut d'envoi) ; le texte peut contenir des données personnelles | Répondre à la demande de l'utilisateur | Intérêt légitime / contrat | 12 mois (`RETENTION_SUPPORT_MESSAGES_DAYS`), supprimés avec le compte ; inclus dans l'export. Le texte n'est jamais écrit dans les logs |
 
 Aucune adresse IP ni donnée de navigation n'est stockée par l'application.
 
@@ -55,6 +56,7 @@ Les tiers (contreparties, signataires) exercent leurs droits **auprès de l'util
 - Cookie JWT `HttpOnly`, `Secure` par défaut, `SameSite=Lax`.
 - Isolation multi-tenant : toutes les lectures, écritures et contrôles d'unicité sont limités à l'utilisateur connecté.
 - Limitation des tentatives sur `/auth/*` (10 par minute et par IP, 429 au-delà).
+- Messages au support : 5 par heure et 20 par jour par utilisateur (429 avec `Retry-After` au-delà), doublons à moins de 60 secondes ignorés.
 - En-têtes de sécurité : `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS en HTTPS.
 - Swagger désactivé par défaut.
 - S3 : chiffrement côté serveur (AES-256), liens de téléchargement de 15 minutes.
@@ -64,7 +66,7 @@ Les tiers (contreparties, signataires) exercent leurs droits **auprès de l'util
 
 ## Conservation
 
-La tâche `DataRetentionScheduler` (03:30 Europe/Paris, verrou ShedLock) supprime les jetons de réinitialisation expirés, les notifications de plus de `RETENTION_NOTIFICATIONS_DAYS` jours et le journal d'audit de plus de `RETENTION_AUDIT_LOG_DAYS` jours. Les inscriptions non confirmées sont purgées à 03:00.
+La tâche `DataRetentionScheduler` (03:30 Europe/Paris, verrou ShedLock) supprime les jetons de réinitialisation expirés, les notifications de plus de `RETENTION_NOTIFICATIONS_DAYS` jours, le journal d'audit de plus de `RETENTION_AUDIT_LOG_DAYS` jours et les messages au support de plus de `RETENTION_SUPPORT_MESSAGES_DAYS` jours. Les inscriptions non confirmées sont purgées à 03:00.
 
 ## À traiter hors du code
 

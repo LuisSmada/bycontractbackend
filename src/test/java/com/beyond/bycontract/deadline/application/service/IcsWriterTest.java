@@ -1,5 +1,6 @@
 package com.beyond.bycontract.deadline.application.service;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.deadline.application.dto.DeadlineResponse;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
@@ -22,11 +23,15 @@ class IcsWriterTest {
 
 	private static final Instant NOW = Instant.parse("2026-11-29T09:00:00Z");
 
-	private DeadlineResponse deadline(String title, LocalDate due, LocalDate reminder, BigDecimal amount) {
+	private DeadlineResponse deadline(String title, LocalDate due, LocalDate reminder, BigDecimal amount, ContractCurrency currency) {
 		return new DeadlineResponse(UUID.fromString("11111111-1111-1111-1111-111111111111"), UUID.randomUUID(), "Contrat ACME", ContractStatus.ACTIVE,
 				new DeadlineResponse.PartyDto("COMPANY", UUID.randomUUID(), "ACME SAS"), title, DeadlineType.RENEWAL, DeadlineSource.SYSTEM,
 				due, reminder, DeadlineStatus.OPEN, null, null, null, null, DeadlineWorkflowState.TO_HANDLE, null, null, null, 14L,
-				DeadlineUrgency.URGENT, amount, amount, null, null);
+				DeadlineUrgency.URGENT, amount, currency, amount, null, null);
+	}
+
+	private DeadlineResponse deadline(String title, LocalDate due, LocalDate reminder, BigDecimal amount) {
+		return deadline(title, due, reminder, amount, ContractCurrency.EUR);
 	}
 
 	@Test
@@ -52,6 +57,15 @@ class IcsWriterTest {
 		assertTrue(unfolded.contains("SUMMARY:Reconduction — 12\u00a0000\u00a0€\r\n"));
 		assertTrue(unfolded.contains("Argent en jeu : 12\u00a0000\u00a0€"));
 		assertTrue(unfolded.contains("Contrat : Contrat ACME\\nPartie : ACME SAS"));
+	}
+
+	@Test
+	void writesTheAmountInTheCurrencyOfTheContract() {
+		String ics = IcsWriter.write(List.of(deadline("Reconduction", LocalDate.of(2027, 3, 31), null, new BigDecimal("12000"), ContractCurrency.CHF)), NOW);
+		String unfolded = ics.replace("\r\n ", "");
+
+		assertTrue(unfolded.contains("SUMMARY:Reconduction — 12\u00a0000\u00a0CHF\r\n"));
+		assertFalse(unfolded.contains("€"));
 	}
 
 	@Test

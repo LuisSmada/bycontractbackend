@@ -9,6 +9,7 @@ import com.beyond.bycontract.contract.application.service.ContractCounterpartyRe
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.contract.domain.model.Contract;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.model.ContractTerms;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
@@ -255,7 +256,7 @@ public class AmendmentService {
 
 		List<ContractVersionResponse> versions = new ArrayList<>();
 		LocalDate initialDate = contract.getSignedAt() != null ? contract.getSignedAt() : contract.getEffectiveDate();
-		versions.add(new ContractVersionResponse(0, "Contrat initial", null, initialDate, null, applied.isEmpty(), toTermsDto(running), List.of()));
+		versions.add(new ContractVersionResponse(0, "Contrat initial", null, initialDate, null, applied.isEmpty(), toTermsDto(running, contract.getCurrency()), List.of()));
 
 		for (int i = 0; i < applied.size(); i++) {
 			Amendment amendment = applied.get(i);
@@ -267,7 +268,7 @@ public class AmendmentService {
 					amendment.getEffectiveDate() != null ? amendment.getEffectiveDate() : amendment.getSignedAt(),
 					amendment.getAppliedAt(),
 					i == applied.size() - 1,
-					toTermsDto(running),
+					toTermsDto(running, contract.getCurrency()),
 					toChangeDtos(amendment.getAppliedChanges())
 			));
 		}
@@ -348,8 +349,8 @@ public class AmendmentService {
 		return value == null ? objectMapper.nullNode() : objectMapper.valueToTree(value);
 	}
 
-	private static ContractVersionResponse.TermsDto toTermsDto(ContractTerms terms) {
-		return new ContractVersionResponse.TermsDto(terms.expirationDate(), terms.value(), terms.noticePeriodDays(), terms.autoRenew(), terms.renewalPeriodMonths());
+	private static ContractVersionResponse.TermsDto toTermsDto(ContractTerms terms, ContractCurrency currency) {
+		return new ContractVersionResponse.TermsDto(terms.expirationDate(), terms.value(), currency, terms.noticePeriodDays(), terms.autoRenew(), terms.renewalPeriodMonths());
 	}
 
 	// Remplace chaque champ modifié par sa valeur « before » ou « after » (null conservé : le champ était vide)
@@ -389,6 +390,7 @@ public class AmendmentService {
 				contract.getName(),
 				contract.getContractType().getLabel(),
 				contract.getEffectiveDate(),
+				contract.getCurrency(),
 				contract.currentTerms(),
 				changes,
 				sender.getFirstName() + " " + sender.getLastName(),

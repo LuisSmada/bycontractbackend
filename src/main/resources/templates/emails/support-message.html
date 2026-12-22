@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #334155; background-color: #f8fafc; margin: 0; padding: 24px;">
+<div style="max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px;">
+    <h2 style="margin: 0 0 16px 0; font-size: 18px; color: #0f172a;" th:text="${category}">Une question</h2>
+
+    <!-- th:text échappe le contenu : un message contenant du HTML s'affiche tel quel -->
+    <div style="white-space: pre-wrap; font-size: 15px; line-height: 1.6; margin-bottom: 24px;" th:text="${message}">Message</div>
+
+    <table style="font-size: 13px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 12px; width: 100%;">
+        <tr><td style="padding: 2px 12px 2px 0;">Compte</td><td th:text="${userId}">id</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">Nom</td><td th:text="${userName}">Nom</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">E-mail</td><td th:text="${userEmail}">e-mail</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">Page</td><td th:text="${pagePath} ?: '-'">-</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">Abonnement</td><td th:text="${subscriptionStatus}">active</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">Reçu le</td><td th:text="${receivedAt}">date</td></tr>
+        <tr><td style="padding: 2px 12px 2px 0;">Référence</td><td th:text="${messageId}">id</td></tr>
+    </table>
+</div>
+</body>
+</html>

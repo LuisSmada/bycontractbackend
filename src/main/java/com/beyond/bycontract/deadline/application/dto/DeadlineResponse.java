@@ -1,6 +1,7 @@
 package com.beyond.bycontract.deadline.application.dto;
 
 import com.beyond.bycontract.amendment.domain.model.AmendmentStatus;
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.deadline.domain.model.DeadlineOutcome;
 import com.beyond.bycontract.deadline.domain.model.DeadlineSource;
@@ -42,8 +43,10 @@ public record DeadlineResponse(
 		// Null si l'échéance n'est pas ouverte
 		Long daysLeft,
 		DeadlineUrgency urgency,
-		// Valeur du contrat (en euros), null si non renseignée
+		// Valeur du contrat, dans sa devise (currency), null si non renseignée
 		BigDecimal contractValue,
+		// Devise du contrat ; contractValue et amountAtStake sont exprimés dans cette devise
+		ContractCurrency currency,
 		// Argent qui se reconduit si l'utilisateur n'agit pas : valeur du contrat pour une reconduction ou un préavis ouvert, sinon null
 		BigDecimal amountAtStake,
 		LocalDateTime createdAt,

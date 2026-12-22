@@ -1,5 +1,7 @@
 package com.beyond.bycontract.amendment.application.dto;
 
+import com.beyond.bycontract.contract.domain.model.ContractCurrency;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -23,5 +25,5 @@ public record ContractVersionResponse(
 		// Ce que cette version a modifié par rapport à la précédente (vide pour la version 0)
 		List<AmendmentResponse.ChangeDto> changes
 ) {
-	public record TermsDto(LocalDate expirationDate, BigDecimal value, Integer noticePeriodDays, Boolean autoRenew, Integer renewalPeriodMonths) {}
+	public record TermsDto(LocalDate expirationDate, BigDecimal value, ContractCurrency currency, Integer noticePeriodDays, Boolean autoRenew, Integer renewalPeriodMonths) {}
 }
