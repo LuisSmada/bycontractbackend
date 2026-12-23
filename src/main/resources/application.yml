@@ -43,6 +43,20 @@ server:
   # Derrière un proxy/load balancer : définir SERVER_FORWARD_HEADERS_STRATEGY=native pour lire la vraie IP
   forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
 
+# Supervision : seule GET /actuator/health est exposée, sans détail (UP ou DOWN selon la base de données)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    # Une panne du serveur d'e-mails ne doit pas faire déclarer l'application hors service
+    mail:
+      enabled: false
+
 application:
   # Cookie Secure par défaut (HTTPS). En local en HTTP : COOKIE_SECURE=false
   cookie:
