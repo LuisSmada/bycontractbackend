@@ -6,6 +6,7 @@ import com.beyond.bycontract.subscription.application.port.PaymentGateway;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway.CardPaymentMethod;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway.SubscriptionSnapshot;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
+import com.beyond.bycontract.subscription.domain.model.BillingInfo;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.model.UserRole;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
@@ -191,8 +192,7 @@ class SubscriptionPaymentMethodTest {
 		givenUser(user(null, null, "trialing"));
 
 		FacturationInformationsResponse details = service.getFacturationInformations(ID);
-		assertEquals("a@b.c", details.email());
-		assertEquals("FR", details.country());
+		assertEquals(new FacturationInformationsResponse("", "a@b.c", "", null, "", "", "FR"), details);
 
 		assertTrue(service.getUserInvoices(ID).isEmpty());
 
@@ -201,5 +201,80 @@ class SubscriptionPaymentMethodTest {
 		assertFalse(status.readOnly());
 
 		verifyNoInteractions(gateway);
+	}
+
+	// ----- billing info before the first payment -----
+
+	private static FacturationInformationsResponse entry() {
+		return new FacturationInformationsResponse(" ACME SAS ", "compta@acme.fr", "12 rue de la Paix", "", "Paris", "75002", "fr");
+	}
+
+	@Test
+	void savingTheBillingInfoDuringTheTrialCreatesTheCustomerThenStoresTheAddress() {
+		User user = user(null, null, "trialing");
+		givenUser(user);
+		when(gateway.createCustomer(ID, "a@b.c", "Adams Ayo")).thenReturn("cus_new");
+
+		FacturationInformationsResponse saved = service.updateFacturationInformations(ID, entry());
+
+		assertEquals(new FacturationInformationsResponse("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR"), saved);
+		assertEquals("cus_new", user.getStripeIdCustomer());
+		InOrder inOrder = inOrder(gateway);
+		inOrder.verify(gateway).createCustomer(ID, "a@b.c", "Adams Ayo");
+		inOrder.verify(gateway).updateBillingInfo("cus_new", new BillingInfo("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR"));
+	}
+
+	@Test
+	void savingTheBillingInfoReusesTheExistingCustomer() {
+		givenUser(user("cus_1", null, "inactive"));
+
+		service.updateFacturationInformations(ID, entry());
+
+		verify(gateway, never()).createCustomer(any(), any(), any());
+		verify(gateway).updateBillingInfo(eq("cus_1"), any());
+	}
+
+	@Test
+	void anInvalidEntryChangesNothingAndCreatesNoCustomer() {
+		givenUser(user(null, null, "trialing"));
+
+		assertThrows(IllegalArgumentException.class, () -> service.updateFacturationInformations(ID,
+				new FacturationInformationsResponse("ACME", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "7500", "FR")));
+
+		verifyNoInteractions(gateway);
+	}
+
+	@Test
+	void anExistingAddressIsReadFromTheStripeCustomer() {
+		givenUser(user("cus_1", null, "trialing"));
+		BillingInfo stored = new BillingInfo("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR");
+		when(gateway.getBillingInfo("cus_1", "a@b.c")).thenReturn(stored);
+
+		assertEquals(new FacturationInformationsResponse("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR"),
+				service.getFacturationInformations(ID));
+	}
+
+	// ----- checkout -----
+
+	@Test
+	void checkoutCreatesTheStripeCustomerFirstSoTheAddressCanBeCollectedOnIt() {
+		User user = user(null, null, "trialing");
+		givenUser(user);
+		when(gateway.createCustomer(ID, "a@b.c", "Adams Ayo")).thenReturn("cus_new");
+		when(gateway.createCheckoutSession(ID, "cus_new", "price_1", "https://ok", "https://ko")).thenReturn("https://checkout");
+
+		assertEquals("https://checkout", service.createCheckoutSession(ID, "price_1", "https://ok", "https://ko"));
+
+		assertEquals("cus_new", user.getStripeIdCustomer());
+	}
+
+	@Test
+	void checkoutReusesTheCustomerThatAlreadyHoldsTheBillingInfo() {
+		givenUser(user("cus_1", null, "trialing"));
+		when(gateway.createCheckoutSession(ID, "cus_1", "price_1", "https://ok", "https://ko")).thenReturn("https://checkout");
+
+		service.createCheckoutSession(ID, "price_1", "https://ok", "https://ko");
+
+		verify(gateway, never()).createCustomer(any(), any(), any());
 	}
 }
