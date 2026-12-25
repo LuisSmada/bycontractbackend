@@ -7,6 +7,7 @@ import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResp
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentMethodNotOwnedException;
+import com.beyond.bycontract.subscription.domain.model.BillingInfo;
 import com.beyond.bycontract.user.domain.exception.UserNotFoundException;
 import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
@@ -37,13 +38,28 @@ public class SubscriptionService {
     private final PaymentGateway paymentGateway;
     private  final UserRepository userRepository;
 
+    @Transactional
     public String createCheckoutSession(UUID idUser, String idPrice, String successUrl, String cancelUrl) {
-        User user = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+        // Le verrou sérialise les appels simultanés : un seul client Stripe est créé
+        User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
         if("active".equals(user.getStripeSubscriptionStatus())) {
             throw new IllegalStateException("L'utilisateur possède déjà un abonnement actif.");
         }
 
-        return paymentGateway.createCheckoutSession(user.getId(), user.getEmail(), user.getStripeIdCustomer(), idPrice,  successUrl, cancelUrl);
+        // Le client existe toujours avant le paiement : Checkout y enregistre l'adresse de facturation, et la première facture
+        // reprend celle qu'il avait saisie pendant l'essai
+        String stripeIdCustomer = ensureStripeCustomer(user);
+        return paymentGateway.createCheckoutSession(user.getId(), stripeIdCustomer, idPrice, successUrl, cancelUrl);
+    }
+
+    private String ensureStripeCustomer(User user) {
+        String stripeIdCustomer = user.getStripeIdCustomer();
+        if (stripeIdCustomer == null || stripeIdCustomer.isBlank()) {
+            stripeIdCustomer = paymentGateway.createCustomer(user.getId(), user.getEmail(), user.getFirstName() + " " + user.getLastName());
+            user.updateIdCustomer(stripeIdCustomer);
+            userRepository.updateUser(user);
+        }
+        return stripeIdCustomer;
     }
 
     public String createCustomerPortalSession(UUID idUser, String returnUrl) {
@@ -98,14 +114,7 @@ public class SubscriptionService {
         // Le verrou sérialise deux appels simultanés : un seul client Stripe est créé
         User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
 
-        String stripeIdCustomer = user.getStripeIdCustomer();
-        if (stripeIdCustomer == null || stripeIdCustomer.isBlank()) {
-            stripeIdCustomer = paymentGateway.createCustomer(user.getId(), user.getEmail(), user.getFirstName() + " " + user.getLastName());
-            user.updateIdCustomer(stripeIdCustomer);
-            userRepository.updateUser(user);
-        }
-
-        return paymentGateway.createSetupIntent(user.getId(), stripeIdCustomer);
+        return paymentGateway.createSetupIntent(user.getId(), ensureStripeCustomer(user));
     }
 
     /**
@@ -260,79 +269,37 @@ public class SubscriptionService {
         }
     }
 
+    /**
+     * Nom, e-mail et adresse de facturation. Jamais d'erreur pour un utilisateur sans profil de facturation (essai, sans abonnement) :
+     * il reçoit des champs vides, avec l'e-mail de son compte.
+     */
     public FacturationInformationsResponse getFacturationInformations(UUID userId) {
         User user = userRepository.getUserById(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
 
-        if (user.getStripeIdCustomer() == null || user.getStripeIdCustomer().isBlank()) {
-            return new FacturationInformationsResponse("", user.getEmail(), "", "", "", "", "FR");
-        }
-
-        try {
-            Customer customer = Customer.retrieve(user.getStripeIdCustomer());
-            Address addr = customer.getAddress();
-
-            return new FacturationInformationsResponse(
-                    customer.getName() != null ? customer.getName() : "",
-                    customer.getEmail() != null ? customer.getEmail() : user.getEmail(),
-                    addr != null && addr.getLine1() != null ? addr.getLine1() : "",
-                    addr != null && addr.getLine2() != null ? addr.getLine2() : "",
-                    addr != null && addr.getCity() != null ? addr.getCity() : "",
-                    addr != null && addr.getPostalCode() != null ? addr.getPostalCode() : "",
-                    addr != null && addr.getCountry() != null ? addr.getCountry() : "FR"
-            );
-        } catch (StripeException e) {
-            log.error("Erreur lors de la récupération des infos de facturation pour {}", userId, e);
-            throw new ExternalServiceException("Impossible de récupérer les informations de facturation.", e);
-        }
+        BillingInfo info = user.getStripeIdCustomer() == null || user.getStripeIdCustomer().isBlank()
+                ? BillingInfo.empty(user.getEmail())
+                : paymentGateway.getBillingInfo(user.getStripeIdCustomer(), user.getEmail());
+        return toResponse(info);
     }
 
+    /**
+     * Enregistre les informations de facturation, y compris pendant l'essai et sans abonnement : le client Stripe est créé
+     * au besoin. Le checkout et la première facture les reprennent ensuite.
+     */
     @Transactional
     public FacturationInformationsResponse updateFacturationInformations(UUID userId, FacturationInformationsResponse dto) {
+        BillingInfo info = BillingInfo.validated(dto.name(), dto.email(), dto.line1(), dto.line2(), dto.city(), dto.postalCode(), dto.country());
+
+        // Le verrou sérialise les appels simultanés : un seul client Stripe est créé
         User user = userRepository.getUserByIdWithLock(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
 
-        try {
-            // Si l'utilisateur n'a pas encore de profil client Stripe, on le crée
-            if (user.getStripeIdCustomer() == null || user.getStripeIdCustomer().isBlank()) {
-                CustomerCreateParams createParams = CustomerCreateParams.builder()
-                        .setName(dto.name())
-                        .setEmail(dto.email())
-                        .setAddress(CustomerCreateParams.Address.builder()
-                                .setLine1(dto.line1())
-                                .setLine2(dto.line2() != null ? dto.line2() : "")
-                                .setCity(dto.city())
-                                .setPostalCode(dto.postalCode())
-                                .setCountry(dto.country().toUpperCase())
-                                .build())
-                        .build();
+        paymentGateway.updateBillingInfo(ensureStripeCustomer(user), info);
+        return toResponse(info);
+    }
 
-                Customer newCustomer = Customer.create(createParams);
-                user.updateIdCustomer(newCustomer.getId());
-                userRepository.updateUser(user);
-                return dto;
-            }
-
-            // Sinon, on met à jour le client existant
-            Customer customer = Customer.retrieve(user.getStripeIdCustomer());
-            CustomerUpdateParams updateParams = CustomerUpdateParams.builder()
-                    .setName(dto.name())
-                    .setEmail(dto.email())
-                    .setAddress(CustomerUpdateParams.Address.builder()
-                            .setLine1(dto.line1())
-                            .setLine2(dto.line2() != null ? dto.line2() : "")
-                            .setCity(dto.city())
-                            .setPostalCode(dto.postalCode())
-                            .setCountry(dto.country().toUpperCase())
-                            .build())
-                    .build();
-
-            customer.update(updateParams);
-            return dto;
-
-        } catch (StripeException e) {
-            log.error("Erreur lors de la mise à jour des infos de facturation pour {}", userId, e);
-            throw new ExternalServiceException("Impossible de mettre à jour les informations de facturation.", e);
-        }
+    private static FacturationInformationsResponse toResponse(BillingInfo info) {
+        return new FacturationInformationsResponse(info.name(), info.email(), info.line1(), info.line2(), info.city(), info.postalCode(), info.country());
     }
 }

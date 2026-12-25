@@ -1,5 +1,7 @@
 package com.beyond.bycontract.subscription.application.port;
 
+import com.beyond.bycontract.subscription.domain.model.BillingInfo;
+
 import java.util.UUID;
 
 public interface PaymentGateway {
@@ -8,9 +10,16 @@ public interface PaymentGateway {
 
     record SubscriptionSnapshot(String status, boolean cancelAtPeriodEnd) {}
 
-    String createCheckoutSession(UUID idUser, String email, String stripeIdCustomer, String idPrice, String successUrl, String cancelUrl);
+    // Le client existe déjà (créé avant le paiement) : Checkout collecte l'adresse de facturation, préremplie avec la sienne,
+    // et l'enregistre sur le client pour qu'elle figure sur la première facture
+    String createCheckoutSession(UUID idUser, String stripeIdCustomer, String idPrice, String successUrl, String cancelUrl);
 
     String createCustomer(UUID idUser, String email, String name);
+
+    // Nom, e-mail et adresse du client ; une adresse jamais renseignée donne une première ligne vide
+    BillingInfo getBillingInfo(String stripeIdCustomer, String fallbackEmail);
+
+    void updateBillingInfo(String stripeIdCustomer, BillingInfo info);
 
     // Retourne le client_secret à confirmer côté front avec Stripe.js
     String createSetupIntent(UUID idUser, String stripeIdCustomer);

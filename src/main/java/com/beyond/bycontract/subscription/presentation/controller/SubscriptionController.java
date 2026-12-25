@@ -84,17 +84,17 @@ public class SubscriptionController {
         return ResponseEntity.ok(subscriptionService.updatePaymentMethod(currentUser.getId(), request.paymentMethodId()));
     }
 
-    @GetMapping("/details")
+    @GetMapping({"/details", "/billing-info"})
     public ResponseEntity<FacturationInformationsResponse> getFacturationInformations(
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         return ResponseEntity.ok(subscriptionService.getFacturationInformations(currentUser.getId()));
     }
 
-    @PutMapping("/details")
+    @PutMapping({"/details", "/billing-info"})
     public ResponseEntity<FacturationInformationsResponse> updateFacturationInformations(
             @AuthenticationPrincipal CustomUserDetails currentUser,
-            @Valid @RequestBody FacturationInformationsResponse dto
+            @RequestBody FacturationInformationsResponse dto
     ) {
         return ResponseEntity.ok(subscriptionService.updateFacturationInformations(currentUser.getId(), dto));
     }

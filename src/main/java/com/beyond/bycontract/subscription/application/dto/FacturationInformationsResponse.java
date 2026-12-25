@@ -1,30 +1,17 @@
 package com.beyond.bycontract.subscription.application.dto;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
-
+/**
+ * Informations de facturation, en lecture comme en écriture. Les règles de validation sont dans BillingInfo,
+ * pour que tous les messages d'erreur soient en français et affichables tels quels.
+ * line2 vaut null quand il n'y a pas de complément d'adresse.
+ */
 public record FacturationInformationsResponse(
-        @NotBlank(message = "Le nom ou la raison sociale est requis")
         String name,
-
-        @NotBlank(message = "L'e-mail de facturation est requis")
-        @Email(message = "Format d'e-mail invalide")
         String email,
-
-        @NotBlank(message = "L'adresse est requise")
         String line1,
-
-        String line2, // Complément d'adresse (facultatif)
-
-        @NotBlank(message = "La ville est requise")
+        String line2,
         String city,
-
-        @NotBlank(message = "Le code postal est requis")
         String postalCode,
-
-        @NotBlank(message = "Le code pays est requis")
-        @Size(min = 2, max = 2, message = "Format ISO à 2 lettres attendu (ex: FR, BE, CH)")
         String country
 ) {
 }
