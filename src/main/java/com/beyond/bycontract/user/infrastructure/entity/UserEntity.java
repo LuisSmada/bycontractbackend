@@ -1,5 +1,6 @@
 package com.beyond.bycontract.user.infrastructure.entity;
 
+import com.beyond.bycontract.user.domain.model.OnboardingTourStatus;
 import com.beyond.bycontract.user.domain.model.UserRole;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -96,6 +97,16 @@ public class UserEntity {
 
 	@Column(name = "reminder_offsets", length = 60)
 	private String reminderOffsets;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "onboarding_tour_status", length = 20)
+	private OnboardingTourStatus onboardingTourStatus;
+
+	@Column(name = "onboarding_tour_at")
+	private LocalDateTime onboardingTourAt;
+
+	@Column(name = "onboarding_tour_last_step")
+	private Integer onboardingTourLastStep;
 
 	public UserEntity() {
 	}

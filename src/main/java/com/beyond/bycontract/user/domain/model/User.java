@@ -43,7 +43,14 @@ public class User {
 	private Boolean weeklyDigest;
 	// Jours avant l'échéance où un rappel est envoyé, séparés par des virgules ("60,30,14,7,1,0") ; null = valeurs par défaut, vide = aucun
 	private String reminderOffsets;
+	// Visite guidée : null = PENDING (jamais terminée ni quittée)
+	private OnboardingTourStatus onboardingTourStatus;
+	// Date de la dernière mise à jour vers COMPLETED ou SKIPPED
+	private LocalDateTime onboardingTourAt;
+	// Dernière étape affichée (1 à ONBOARDING_TOUR_STEPS)
+	private Integer onboardingTourLastStep;
 
+	public static final int ONBOARDING_TOUR_STEPS = 6;
 	public static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(60, 30, 14, 7, 1, 0);
 	public static final Set<Integer> ALLOWED_REMINDER_OFFSETS = Set.of(90, 60, 30, 14, 7, 3, 1, 0);
 
@@ -75,8 +82,40 @@ public class User {
 				true,
 				null,
 				null,
+				null,
+				OnboardingTourStatus.PENDING,
+				null,
 				null
 		);
+	}
+
+	public OnboardingTourStatus onboardingTourStatus() {
+		return onboardingTourStatus == null ? OnboardingTourStatus.PENDING : onboardingTourStatus;
+	}
+
+	/**
+	 * Termine ou quitte la visite guidée. Idempotent : la dernière valeur envoyée l'emporte (relancer puis terminer à nouveau
+	 * est permis), et une étape absente efface l'ancienne. Tout est validé avant de modifier quoi que ce soit.
+	 *
+	 * @param status COMPLETED ou SKIPPED (PENDING ne peut pas être posé par l'utilisateur)
+	 */
+	public void finishOnboardingTour(String status, Integer lastStep, LocalDateTime now) {
+		OnboardingTourStatus parsed = null;
+		for (OnboardingTourStatus candidate : new OnboardingTourStatus[]{OnboardingTourStatus.COMPLETED, OnboardingTourStatus.SKIPPED}) {
+			if (candidate.name().equals(status)) {
+				parsed = candidate;
+			}
+		}
+		if (parsed == null) {
+			throw new IllegalArgumentException("Le statut de la visite guidée doit être COMPLETED ou SKIPPED.");
+		}
+		if (lastStep != null && (lastStep < 1 || lastStep > ONBOARDING_TOUR_STEPS)) {
+			throw new IllegalArgumentException("L'étape de la visite guidée doit être comprise entre 1 et " + ONBOARDING_TOUR_STEPS + ".");
+		}
+
+		this.onboardingTourStatus = parsed;
+		this.onboardingTourLastStep = lastStep;
+		this.onboardingTourAt = now;
 	}
 
 	public boolean wantsWeeklyDigest() {

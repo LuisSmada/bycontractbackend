@@ -1,5 +1,7 @@
 package com.beyond.bycontract.auth.adapter.dto;
 
+import com.beyond.bycontract.user.application.dto.OnboardingTourResponse;
+
 import java.util.UUID;
 
 public record GetCurrentUserResponse(
@@ -9,6 +11,8 @@ public record GetCurrentUserResponse(
         String email,
         String role,
         boolean termsUpToDate,
-        String currentTermsVersion
+        String currentTermsVersion,
+        // Jamais absent : PENDING signifie « lancer la visite guidée »
+        OnboardingTourResponse onboardingTour
 ) {
 }
