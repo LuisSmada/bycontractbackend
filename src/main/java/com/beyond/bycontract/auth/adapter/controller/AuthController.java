@@ -9,6 +9,7 @@ import com.beyond.bycontract.auth.application.service.RegistrationOtpService;
 import com.beyond.bycontract.privacy.application.dto.ConsentStatusResponse;
 import com.beyond.bycontract.privacy.application.service.ConsentService;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
+import com.beyond.bycontract.user.application.service.OnboardingTourService;
 import com.beyond.bycontract.user.infrastructure.entity.UserEntity;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +32,7 @@ public class AuthController {
 	private final AuthService authService;
 	private final RegistrationOtpService registrationOtpService;
 	private final ConsentService consentService;
+	private final OnboardingTourService onboardingTourService;
 	private final boolean cookieSecure;
 	private final String cookieSameSite;
 
@@ -38,6 +40,7 @@ public class AuthController {
 			AuthService authService,
 			RegistrationOtpService registrationOtpService,
 			ConsentService consentService,
+			OnboardingTourService onboardingTourService,
 			@Value("${application.cookie.secure}") boolean cookieSecure,
 			@Value("${application.cookie.same-site}") String cookieSameSite
 	) {
@@ -46,6 +49,7 @@ public class AuthController {
 		this.cookieSameSite = cookieSameSite;
 		this.registrationOtpService = registrationOtpService;
 		this.consentService = consentService;
+		this.onboardingTourService = onboardingTourService;
 	}
 
 	@PostMapping("/register")
@@ -88,7 +92,8 @@ public class AuthController {
 				currentUser.getUsername(),
 				currentUser.getAuthorities().iterator().next().getAuthority(),
 				consent.upToDate(),
-				consent.currentTermsVersion()
+				consent.currentTermsVersion(),
+				onboardingTourService.get(currentUser.getId())
 		));
 	}
 
