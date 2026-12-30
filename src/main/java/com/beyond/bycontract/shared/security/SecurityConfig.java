@@ -44,6 +44,7 @@ public class SecurityConfig {
 				.cors(cors -> cors.configurationSource(corsConfigurationSource()))
 				.csrf(AbstractHttpConfigurer::disable)
 				.authorizeHttpRequests(auth -> auth
+						.requestMatchers("/api/v1/auth/me").authenticated() // sans session : refus comme les autres routes protégées (pas d'erreur 500)
 						.requestMatchers("/api/v1/auth/**").permitAll() //Public routes (login, register)
 						.requestMatchers("/api/v1/webhooks/stripe").permitAll()
 						.requestMatchers("/api/v1/webhooks/docuseal").permitAll() // authentifié par signature HMAC

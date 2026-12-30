@@ -83,7 +83,10 @@ public class DocusealSignatureGateway implements SignatureGateway {
 		ObjectNode document = body.putArray("documents").addObject();
 		document.put("name", command.name());
 		document.put("html", command.html());
-		document.put("html_footer", command.htmlFooter());
+		// Pas de pied de page pour un compte abonné : le champ est alors absent
+		if (command.htmlFooter() != null) {
+			document.put("html_footer", command.htmlFooter());
+		}
 		document.put("size", "A4");
 
 		ArrayNode submitters = body.putArray("submitters");

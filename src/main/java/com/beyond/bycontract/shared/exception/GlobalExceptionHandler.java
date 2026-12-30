@@ -4,6 +4,7 @@ import com.beyond.bycontract.company.domain.exception.CompanyNotFoundException;
 import com.beyond.bycontract.contract.domain.exception.ContractNotfoundException;
 import com.beyond.bycontract.contract.domain.exception.ContractStateException;
 import com.beyond.bycontract.media.domain.exception.MediaNotFoundException;
+import com.beyond.bycontract.subscription.domain.exception.BillingInfoRequiredException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentMethodNotOwnedException;
 import com.beyond.bycontract.subscription.domain.exception.SubscriptionRequiredException;
@@ -119,6 +120,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(PaymentFailedException.class)
 	ResponseEntity<ErrorResponse> handlePaymentFailed(PaymentFailedException ex) {
 		return build(HttpStatus.BAD_REQUEST, "Paiement refusé", ex.getMessage(), "PAYMENT_FAILED");
+	}
+
+	@ExceptionHandler(BillingInfoRequiredException.class)
+	ResponseEntity<ErrorResponse> handleBillingInfoRequired(BillingInfoRequiredException ex) {
+		return build(HttpStatus.BAD_REQUEST, "Requête invalide", ex.getMessage(), "BILLING_INFO_REQUIRED");
 	}
 
 	// ***** 429 : trop de requêtes ********

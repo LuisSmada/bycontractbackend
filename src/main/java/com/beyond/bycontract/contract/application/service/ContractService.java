@@ -442,6 +442,8 @@ public class ContractService {
 
 		// On refuse avant l'upload S3 pour ne pas laisser de fichier orphelin
 		contract.assertCanBeSigned();
+		// Signé hors de l'application : les champs obligatoires du type sont exigés comme pour un envoi en signature
+		contract.assertRequiredFieldsFilled();
 		LocalDate today = LocalDate.now(clock);
 		// Avant l'upload S3 : une date invalide ne doit pas laisser de fichier orphelin
 		Contract.validateSignedAt(signedAt, today);

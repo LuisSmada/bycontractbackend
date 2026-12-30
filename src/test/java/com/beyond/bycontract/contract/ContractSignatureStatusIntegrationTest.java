@@ -90,6 +90,52 @@ class ContractSignatureStatusIntegrationTest {
 	}
 
 	@Test
+	void aTrialAccountSendsTheDocumentWithTheBycontractWatermarkAndNothingAboutEidas() {
+		jdbc.update("UPDATE users SET stripe_subscription_status = 'trialing', trial_end_date = now() + interval '5 days' WHERE id = ?", owner);
+		entityManager.clear();
+		UUID contract = insertContract("AWAITING_SIGNATURE");
+		sentToDocuSeal("sub-1");
+
+		signatureService.sendForSignature(contract, owner, List.of(), false);
+
+		String footer = sentFooter();
+		assertNotNull(footer);
+		assertTrue(footer.contains("Document édité grâce à BYCONTRACT"));
+		assertTrue(footer.contains("text-align:right"));
+		// Même retrait que les marges de la page : le texte ne colle pas au bord
+		assertTrue(footer.contains("padding:0 0.4in"));
+		assertFalse(footer.contains("eIDAS"));
+	}
+
+	@Test
+	void anAccountWithAPaidSubscriptionSendsTheDocumentWithoutAnyFooter() {
+		UUID contract = insertContract("AWAITING_SIGNATURE");
+		sentToDocuSeal("sub-1");
+
+		signatureService.sendForSignature(contract, owner, List.of(), false);
+
+		assertNull(sentFooter());
+	}
+
+	@Test
+	void aSubscriptionEndingWithThePeriodIsStillPaidSoThereIsNoWatermark() {
+		jdbc.update("UPDATE users SET stripe_subscription_status = 'cancel_at_period_end' WHERE id = ?", owner);
+		entityManager.clear();
+		UUID contract = insertContract("AWAITING_SIGNATURE");
+		sentToDocuSeal("sub-1");
+
+		signatureService.sendForSignature(contract, owner, List.of(), false);
+
+		assertNull(sentFooter());
+	}
+
+	private String sentFooter() {
+		org.mockito.ArgumentCaptor<SignatureGateway.CreateSubmissionCommand> command = org.mockito.ArgumentCaptor.forClass(SignatureGateway.CreateSubmissionCommand.class);
+		verify(gateway).createSubmission(command.capture());
+		return command.getValue().htmlFooter();
+	}
+
+	@Test
 	void aDraftCannotBeSentForSignature() {
 		UUID draft = insertContract("DRAFT");
 

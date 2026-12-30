@@ -43,7 +43,14 @@ public class User {
 	private Boolean weeklyDigest;
 	// Jours avant l'échéance où un rappel est envoyé, séparés par des virgules ("60,30,14,7,1,0") ; null = valeurs par défaut, vide = aucun
 	private String reminderOffsets;
+	// Visite guidée : null = PENDING (jamais terminée ni quittée)
+	private OnboardingTourStatus onboardingTourStatus;
+	// Date de la dernière mise à jour vers COMPLETED ou SKIPPED
+	private LocalDateTime onboardingTourAt;
+	// Dernière étape affichée (1 à ONBOARDING_TOUR_STEPS)
+	private Integer onboardingTourLastStep;
 
+	public static final int ONBOARDING_TOUR_STEPS = 6;
 	public static final List<Integer> DEFAULT_REMINDER_OFFSETS = List.of(60, 30, 14, 7, 1, 0);
 	public static final Set<Integer> ALLOWED_REMINDER_OFFSETS = Set.of(90, 60, 30, 14, 7, 3, 1, 0);
 
@@ -75,8 +82,40 @@ public class User {
 				true,
 				null,
 				null,
+				null,
+				OnboardingTourStatus.PENDING,
+				null,
 				null
 		);
+	}
+
+	public OnboardingTourStatus onboardingTourStatus() {
+		return onboardingTourStatus == null ? OnboardingTourStatus.PENDING : onboardingTourStatus;
+	}
+
+	/**
+	 * Termine ou quitte la visite guidée. Idempotent : la dernière valeur envoyée l'emporte (relancer puis terminer à nouveau
+	 * est permis), et une étape absente efface l'ancienne. Tout est validé avant de modifier quoi que ce soit.
+	 *
+	 * @param status COMPLETED ou SKIPPED (PENDING ne peut pas être posé par l'utilisateur)
+	 */
+	public void finishOnboardingTour(String status, Integer lastStep, LocalDateTime now) {
+		OnboardingTourStatus parsed = null;
+		for (OnboardingTourStatus candidate : new OnboardingTourStatus[]{OnboardingTourStatus.COMPLETED, OnboardingTourStatus.SKIPPED}) {
+			if (candidate.name().equals(status)) {
+				parsed = candidate;
+			}
+		}
+		if (parsed == null) {
+			throw new IllegalArgumentException("Le statut de la visite guidée doit être COMPLETED ou SKIPPED.");
+		}
+		if (lastStep != null && (lastStep < 1 || lastStep > ONBOARDING_TOUR_STEPS)) {
+			throw new IllegalArgumentException("L'étape de la visite guidée doit être comprise entre 1 et " + ONBOARDING_TOUR_STEPS + ".");
+		}
+
+		this.onboardingTourStatus = parsed;
+		this.onboardingTourLastStep = lastStep;
+		this.onboardingTourAt = now;
 	}
 
 	public boolean wantsWeeklyDigest() {
@@ -171,17 +210,22 @@ public class User {
 		}
 	}
 
-	public void activateSubscription(String idCustomer, String idSubscription) {
-		if(idCustomer == null || idSubscription == null) {
-			throw new IllegalArgumentException("Les identifiants Stripe sont requis pour activer l'abonnement.");
-		}
-		this.stripeIdCustomer = idCustomer;
-		this.stripeIdSubscription = idSubscription;
-		this.stripeSubscriptionStatus = "active";
-	}
-
 	public void updateSubscriptionStatus(String newStatus) {
 		this.stripeSubscriptionStatus = newStatus;
+		// L'abonnement payant met fin à l'essai : il n'y a plus de date de fin d'essai à afficher
+		if ("active".equals(newStatus) || "cancel_at_period_end".equals(newStatus)) {
+			this.trialEndDate = null;
+		}
+	}
+
+	/**
+	 * Une tentative d'abonnement a échoué ou expiré (3D Secure abandonné, abonnement différé résilié) : le compte retrouve l'état
+	 * d'avant, avec son essai s'il court encore.
+	 */
+	public void abandonSubscriptionAttempt() {
+		this.stripeIdSubscription = null;
+		this.stripeSubscriptionStatus = this.trialEndDate != null && this.trialEndDate.isAfter(LocalDateTime.now()) ? "trialing" : "inactive";
+		removePlanData();
 	}
 
 	public void updateIdSubscription(String idSubscription) {
@@ -205,10 +249,18 @@ public class User {
 		return canWrite();
 	}
 
+	/** Abonnement payant en cours (ou SUPER_ADMIN) : par opposition à l'essai, il retire le filigrane des documents envoyés en signature. */
+	public boolean hasPaidSubscription() {
+		return this.role == UserRole.SUPER_ADMIN
+				|| "active".equals(this.stripeSubscriptionStatus)
+				|| "cancel_at_period_end".equals(this.stripeSubscriptionStatus);
+	}
+
 	/**
 	 * Un utilisateur ne peut créer ou modifier des données que s'il est abonné ou en essai valide.
-	 * canceled, past_due, inactive (essai expiré), unpaid, incomplete... : lecture seule.
+	 * canceled, past_due, inactive (essai expiré), unpaid... : lecture seule.
 	 * "cancel_at_period_end" reste payé jusqu'à la fin de la période.
+	 * "incomplete" (3D Secure en attente) : l'essai, s'il court encore, garde son accès tant que le paiement n'est pas confirmé.
 	 */
 	public boolean canWrite() {
 		if (this.role == UserRole.SUPER_ADMIN) {
@@ -220,12 +272,19 @@ public class User {
 		return switch (this.stripeSubscriptionStatus) {
 			case "active", "cancel_at_period_end" -> true;
 			case "trialing" -> !isTrialExpired();
+			case "incomplete" -> this.trialEndDate != null && this.trialEndDate.isAfter(LocalDateTime.now());
 			default -> false;
 		};
 	}
 
+	public boolean hasStripeSubscription() {
+		return this.stripeIdSubscription != null && !this.stripeIdSubscription.isBlank();
+	}
+
+	// Un essai déjà abonné (le prélèvement est programmé) est piloté par Stripe : il passe à "active" ou "past_due" à son terme
 	public boolean isTrialExpired() {
-		return "trialing".equals(this.stripeSubscriptionStatus) && this.trialEndDate != null && this.trialEndDate.isBefore(LocalDateTime.now());
+		return "trialing".equals(this.stripeSubscriptionStatus) && !hasStripeSubscription()
+				&& this.trialEndDate != null && this.trialEndDate.isBefore(LocalDateTime.now());
 	}
 
 	public void expireTrial() {

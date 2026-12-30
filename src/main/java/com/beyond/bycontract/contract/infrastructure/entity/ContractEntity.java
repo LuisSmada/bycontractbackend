@@ -12,6 +12,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Check;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -93,9 +94,11 @@ public class ContractEntity {
 	@Column(precision = 12, scale = 2)
 	private BigDecimal value;
 
-	// Le défaut SQL couvre les insertions directes (scripts, jeux de test) qui ne renseignent pas la devise
+	// Le défaut SQL couvre les insertions directes (scripts, jeux de test) qui ne renseignent pas la devise.
+	// Pas de columnDefinition : en mode update, Hibernate le prendrait pour un changement de type et enverrait un ALTER invalide.
 	@Enumerated(EnumType.STRING)
-	@Column(name = "currency", columnDefinition = "varchar(3) not null default 'EUR'")
+	@Column(name = "currency", nullable = false, length = 3)
+	@ColumnDefault("'EUR'")
 	private ContractCurrency currency;
 
 	@OneToOne(mappedBy = "contract", cascade = CascadeType.ALL, fetch = FetchType.LAZY, optional = false)

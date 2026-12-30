@@ -3,11 +3,12 @@ package com.beyond.bycontract.subscription.presentation.controller;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import com.beyond.bycontract.subscription.application.dto.FacturationInformationsResponse;
 import com.beyond.bycontract.subscription.application.dto.InvoiceResponse;
+import com.beyond.bycontract.subscription.application.dto.PlanResponse;
+import com.beyond.bycontract.subscription.application.dto.SubscriptionCreatedResponse;
 import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResponse;
 import com.beyond.bycontract.subscription.application.service.SubscriptionService;
-import com.beyond.bycontract.subscription.presentation.dto.CheckoutRequest;
-import com.beyond.bycontract.subscription.presentation.dto.CustomerPortalRequest;
 import com.beyond.bycontract.subscription.presentation.dto.PaymentMethodRequest;
+import com.beyond.bycontract.subscription.presentation.dto.SubscribeRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -24,23 +25,17 @@ public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
 
-    @PostMapping("/checkout")
-    public ResponseEntity<?> createCheckout(@RequestBody CheckoutRequest request, @AuthenticationPrincipal CustomUserDetails currentUser) {
-        // En production, le priceId (ex: price_1M...) peut être stocké en base ou dans les properties
-        String checkoutUrl = subscriptionService.createCheckoutSession(
-                currentUser.getId(),
-                request.idPrice(),
-                request.successUrl(),
-                request.cancelUrl()
-        );
-
-        return ResponseEntity.ok(Map.of("url", checkoutUrl));
+    @GetMapping("/plans")
+    public ResponseEntity<List<PlanResponse>> getPlans() {
+        return ResponseEntity.ok(subscriptionService.getPlans());
     }
 
-    @PostMapping("/customer-portal")
-    public ResponseEntity<?> openCustomerPortal(@RequestBody CustomerPortalRequest request, @AuthenticationPrincipal CustomUserDetails currentUser) {
-        String portalUrl = subscriptionService.createCustomerPortalSession(currentUser.getId(), request.returnUrl());
-        return ResponseEntity.ok(Map.of("url", portalUrl));
+    @PostMapping
+    public ResponseEntity<SubscriptionCreatedResponse> subscribe(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @Valid @RequestBody SubscribeRequest request
+    ) {
+        return ResponseEntity.ok(subscriptionService.subscribe(currentUser.getId(), request.priceId(), request.paymentMethodId()));
     }
 
     @GetMapping("/status")

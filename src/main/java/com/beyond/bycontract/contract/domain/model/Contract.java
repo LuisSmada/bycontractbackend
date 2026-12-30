@@ -8,6 +8,7 @@ import lombok.Getter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -111,10 +112,25 @@ public class Contract {
 					validateName(name);
 		validateStakeholderXor(idCompany, idParticularStakeholder);
 		validateUserSettableStatus(contractStatus);
-		validateDates(effectiveDate, expirationDate);
-		validateNoticePeriod(noticePeriodDays);
-		validateRenewalPeriod(autoRenew, renewalPeriodMonths);
-					validateValue(value);
+
+		// Une valeur envoyée pour un champ masqué par le type est ignorée, sans erreur
+		ContractFieldRules rules = ContractFieldRules.of(contractType);
+		LocalDate finalEffectiveDate = rules.effectiveDate().isHidden() ? null : effectiveDate;
+		LocalDate finalExpirationDate = rules.expirationDate().isHidden() ? null : expirationDate;
+		Integer finalNoticePeriodDays = rules.noticePeriodDays().isHidden() ? null : noticePeriodDays;
+		Boolean finalAutoRenew = rules.autoRenew().isHidden() ? Boolean.FALSE : autoRenew;
+		Integer finalRenewalPeriodMonths = rules.autoRenew().isHidden() ? null : renewalPeriodMonths;
+		BigDecimal finalValue = rules.value().isHidden() ? null : value;
+		ContractCurrency finalCurrency = rules.value().isHidden() ? null : currency;
+
+		validateDates(finalEffectiveDate, finalExpirationDate);
+		validateNoticePeriod(finalNoticePeriodDays);
+		validateRenewalPeriod(finalAutoRenew, finalRenewalPeriodMonths);
+					validateValue(finalValue);
+
+		if (contractStatus == ContractStatus.AWAITING_SIGNATURE) {
+			assertRequiredFieldsFilled(rules, finalValue, finalEffectiveDate, finalExpirationDate, finalNoticePeriodDays, finalAutoRenew);
+		}
 
 		if (body == null && plainText == null) {
 			throw new IllegalArgumentException("Cannot create a contract without text");
@@ -131,23 +147,43 @@ public class Contract {
 				idParticularStakeholder,
 				idAuthor,
 				idTemplate,
-				effectiveDate,
-				expirationDate,
-				autoRenew,
-				value,
-				currency != null ? currency : ContractCurrency.DEFAULT,
+				finalEffectiveDate,
+				finalExpirationDate,
+				finalAutoRenew,
+				finalValue,
+				finalCurrency != null ? finalCurrency : ContractCurrency.DEFAULT,
 				new ContractContent(body, plainText, null, now),
 				now,
 				now,
 				null,
 				false,
-				noticePeriodDays,
+				finalNoticePeriodDays,
 				null,
-				renewalPeriodMonths,
+				finalRenewalPeriodMonths,
 				null,
 				null,
 				null
 		);
+	}
+
+	// Champ masqué : la valeur envoyée est ignorée ; un changement de type remet à zéro (null, false ou devise par défaut) les champs devenus masqués
+	private static <T> T resolve(FieldRule rule, boolean typeChanges, T incoming, T current, T cleared) {
+		if (rule.isHidden()) {
+			return typeChanges ? cleared : current;
+		}
+		return incoming != null ? incoming : current;
+	}
+
+	private static void assertRequiredFieldsFilled(ContractFieldRules rules, BigDecimal value, LocalDate effectiveDate, LocalDate expirationDate, Integer noticePeriodDays, Boolean autoRenew) {
+		List<String> missing = rules.missingRequired(value != null, effectiveDate != null, expirationDate != null, noticePeriodDays != null, autoRenew != null);
+		if (!missing.isEmpty()) {
+			throw new IllegalArgumentException(String.join(" ", missing));
+		}
+	}
+
+	/** Les champs obligatoires de ce type de contrat sont renseignés ; sinon 400 avec un message à afficher tel quel. */
+	public void assertRequiredFieldsFilled() {
+		assertRequiredFieldsFilled(ContractFieldRules.of(contractType), value, effectiveDate, expirationDate, noticePeriodDays, autoRenew);
 	}
 
 	public void assertEditable() {
@@ -178,22 +214,39 @@ public class Contract {
 		}
 
 		// Toutes les validations passent avant toute mutation
-		LocalDate finalEffectiveDate = newEffectiveDate != null ? newEffectiveDate : this.effectiveDate;
-		LocalDate finalExpirationDate = newExpirationDate != null ? newExpirationDate : this.expirationDate;
+		ContractType finalType = newContractType != null ? newContractType : this.contractType;
+		ContractFieldRules rules = ContractFieldRules.of(finalType);
+		boolean typeChanges = newContractType != null && newContractType != this.contractType;
+
+		// Une valeur envoyée pour un champ masqué est ignorée ; un changement de type remet à zéro les champs devenus masqués.
+		// Sans changement de type, une valeur déjà stockée dans un champ masqué (contrat antérieur aux règles) est conservée.
+		LocalDate finalEffectiveDate = resolve(rules.effectiveDate(), typeChanges, newEffectiveDate, this.effectiveDate, null);
+		LocalDate finalExpirationDate = resolve(rules.expirationDate(), typeChanges, newExpirationDate, this.expirationDate, null);
+		Integer finalNoticePeriodDays = resolve(rules.noticePeriodDays(), typeChanges, newNoticePeriodDays, this.noticePeriodDays, null);
+		BigDecimal finalValue = resolve(rules.value(), typeChanges, newValue, this.value, null);
+		ContractCurrency finalCurrency = resolve(rules.value(), typeChanges, newCurrency, this.currency, ContractCurrency.DEFAULT);
+		Boolean finalAutoRenew = resolve(rules.autoRenew(), typeChanges, newAutoRenew, this.autoRenew, Boolean.FALSE);
+		Integer incomingRenewalPeriodMonths = rules.autoRenew().isHidden() ? null : newRenewalPeriodMonths;
+		Integer finalRenewalPeriodMonths = resolve(rules.autoRenew(), typeChanges, incomingRenewalPeriodMonths, this.renewalPeriodMonths, null);
+
 		validateDates(finalEffectiveDate, finalExpirationDate);
-		validateNoticePeriod(newNoticePeriodDays);
-		validateValue(newValue);
+		validateNoticePeriod(finalNoticePeriodDays);
+		validateValue(finalValue);
 		if (newName != null) {
 			validateName(newName);
 		}
 
 		// Sans reconduction automatique, la durée de reconduction n'a plus de sens : on l'efface sauf si le client en envoie une (400)
-		Boolean finalAutoRenew = newAutoRenew != null ? newAutoRenew : this.autoRenew;
-		Integer finalRenewalPeriodMonths = newRenewalPeriodMonths != null ? newRenewalPeriodMonths : this.renewalPeriodMonths;
-		if (newRenewalPeriodMonths == null && !Boolean.TRUE.equals(finalAutoRenew)) {
+		if (incomingRenewalPeriodMonths == null && !Boolean.TRUE.equals(finalAutoRenew)) {
 			finalRenewalPeriodMonths = null;
 		}
 		validateRenewalPeriod(finalAutoRenew, finalRenewalPeriodMonths);
+
+		// Les champs obligatoires du type sont exigés dès que le contrat est « prêt à signer », pas pour un brouillon
+		ContractStatus finalStatus = statusChanges ? newContractStatus : this.contractStatus;
+		if (finalStatus == ContractStatus.AWAITING_SIGNATURE) {
+			assertRequiredFieldsFilled(rules, finalValue, finalEffectiveDate, finalExpirationDate, finalNoticePeriodDays, finalAutoRenew);
+		}
 
 		if (newName != null) {
 			this.name = newName;
@@ -218,24 +271,11 @@ public class Contract {
 
 		this.effectiveDate = finalEffectiveDate;
 		this.expirationDate = finalExpirationDate;
-
-		if (newAutoRenew != null) {
-			this.autoRenew = newAutoRenew;
-		}
-
-		if (newNoticePeriodDays != null) {
-			this.noticePeriodDays = newNoticePeriodDays;
-		}
-
+		this.autoRenew = finalAutoRenew;
+		this.noticePeriodDays = finalNoticePeriodDays;
 		this.renewalPeriodMonths = finalRenewalPeriodMonths;
-
-		if (newValue != null) {
-			this.value = newValue;
-		}
-
-		if (newCurrency != null) {
-			this.currency = newCurrency;
-		}
+		this.value = finalValue;
+		this.currency = finalCurrency;
 
 		if (newBody != null || newPlainText != null) {
 			if (newBody != null) {
@@ -294,6 +334,8 @@ public class Contract {
 		if (contractStatus != ContractStatus.AWAITING_SIGNATURE) {
 			throw new ContractStateException("Un contrat " + contractStatus + " ne peut pas être envoyé en signature.");
 		}
+		// Les champs obligatoires du type (par exemple la date de fin d'un CDD) sont exigés avant l'envoi en signature
+		assertRequiredFieldsFilled();
 	}
 
 	// Ne peut pas être dans le futur : on ne signe pas "demain"

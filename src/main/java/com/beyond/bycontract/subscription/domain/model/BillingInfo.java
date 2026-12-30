@@ -90,6 +90,11 @@ public record BillingInfo(String name, String email, String line1, String line2,
 		return new BillingInfo(cleanName, cleanEmail, cleanLine1, cleanLine2.isEmpty() ? null : cleanLine2, cleanCity, cleanPostalCode, cleanCountry);
 	}
 
+	/** Nom et adresse complets : sans eux, la première facture ne peut pas sortir. */
+	public boolean isComplete() {
+		return !trim(name).isEmpty() && !trim(line1).isEmpty() && !trim(city).isEmpty() && !trim(postalCode).isEmpty() && !trim(country).isEmpty();
+	}
+
 	private static String trim(String value) {
 		return value == null ? "" : value.trim();
 	}

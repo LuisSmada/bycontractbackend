@@ -37,12 +37,14 @@ class SubscriptionPaymentMethodTest {
 	private PaymentGateway gateway;
 	@Mock
 	private UserRepository userRepository;
+	@Mock
+	private PlanCatalog planCatalog;
 
 	private SubscriptionService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new SubscriptionService(gateway, userRepository);
+		service = new SubscriptionService(gateway, userRepository, planCatalog);
 	}
 
 	private User user(String customer, String subscription, String status) {
@@ -252,29 +254,5 @@ class SubscriptionPaymentMethodTest {
 
 		assertEquals(new FacturationInformationsResponse("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR"),
 				service.getFacturationInformations(ID));
-	}
-
-	// ----- checkout -----
-
-	@Test
-	void checkoutCreatesTheStripeCustomerFirstSoTheAddressCanBeCollectedOnIt() {
-		User user = user(null, null, "trialing");
-		givenUser(user);
-		when(gateway.createCustomer(ID, "a@b.c", "Adams Ayo")).thenReturn("cus_new");
-		when(gateway.createCheckoutSession(ID, "cus_new", "price_1", "https://ok", "https://ko")).thenReturn("https://checkout");
-
-		assertEquals("https://checkout", service.createCheckoutSession(ID, "price_1", "https://ok", "https://ko"));
-
-		assertEquals("cus_new", user.getStripeIdCustomer());
-	}
-
-	@Test
-	void checkoutReusesTheCustomerThatAlreadyHoldsTheBillingInfo() {
-		givenUser(user("cus_1", null, "trialing"));
-		when(gateway.createCheckoutSession(ID, "cus_1", "price_1", "https://ok", "https://ko")).thenReturn("https://checkout");
-
-		service.createCheckoutSession(ID, "price_1", "https://ok", "https://ko");
-
-		verify(gateway, never()).createCustomer(any(), any(), any());
 	}
 }

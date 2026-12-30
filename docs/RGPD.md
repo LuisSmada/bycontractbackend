@@ -20,10 +20,11 @@ Ce document décrit comment le backend traite les données personnelles. Il sert
 | Avenants (texte, conditions modifiées avant/après, PDF signé) et historique des versions | Faire évoluer un contrat signé | Contrat | Avec le contrat ; brouillons supprimables par l'utilisateur |
 | Préférence d'emails (`emailNotifications`), rappels d'échéance par e-mail (jours choisis, `reminderOffsetsDays`) et récapitulatif hebdomadaire du lundi (`weeklyDigest`) | Prévenir des échéances | Contrat (service demandé) ; désactivable, avec lien de désinscription dans chaque e-mail | Jusqu'à la suppression du compte |
 | Hash du jeton du flux calendrier | Abonnement à l'agenda | Contrat | Jusqu'à révocation ou suppression du compte |
+| État de la visite guidée (terminée ou quittée, date, dernière étape) | Ne proposer la visite qu'une fois et mesurer l'activation | Intérêt légitime | Jusqu'à la suppression du compte ; absent des e-mails et de l'export |
 | Inscription en attente (email, code OTP haché) | Vérifier l'email | Contrat | 10 minutes, purge quotidienne |
 | Jeton de réinitialisation du mot de passe (haché SHA-256) | Récupération de compte | Contrat | 15 minutes, purge quotidienne |
 | Journal d'audit RGPD (référence technique, action, date : export, suppression, changement de mot de passe, acceptation des CGU) | Responsabilité (art. 5.2) | Intérêt légitime | 365 jours (`RETENTION_AUDIT_LOG_DAYS`) |
-| Messages au support (catégorie, texte, chemin de la page, date, statut d'envoi) ; le texte peut contenir des données personnelles | Répondre à la demande de l'utilisateur | Intérêt légitime / contrat | 12 mois (`RETENTION_SUPPORT_MESSAGES_DAYS`), supprimés avec le compte ; inclus dans l'export. Le texte n'est jamais écrit dans les logs |
+| Messages au support (catégorie, texte, chemin de la page, date, statut d'envoi) ; le texte peut contenir des données personnelles | Répondre à la demande de l'utilisateur | Intérêt légitime / contrat | 12 mois (`RETENTION_SUPPORT_MESSAGES_DAYS`), supprimés avec le compte ; inclus dans l'export. Le texte n'est jamais écrit dans les logs. Un accusé de réception reprenant le message est envoyé à son auteur seul |
 
 Aucune adresse IP ni donnée de navigation n'est stockée par l'application.
 

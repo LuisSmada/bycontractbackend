@@ -1,5 +1,6 @@
 package com.beyond.bycontract.support.application.service;
 
+import com.beyond.bycontract.email.domain.model.SupportConfirmation;
 import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import com.beyond.bycontract.support.domain.model.SupportMessage;
@@ -109,6 +110,24 @@ public class SupportMessageDispatcher {
 			log.error("Envoi du message support {} échoué (essai {}/{}, statut {})", message.getId(), message.getAttempts(), SupportMessage.MAX_ATTEMPTS, message.getStatus(), e);
 		}
 		repository.save(message);
+		if (delivered) {
+			confirmToUser(user, message);
+		}
 		return delivered;
+	}
+
+	// Accusé de réception : un échec est sans conséquence, le message est déjà chez le support et ne doit pas être renvoyé
+	private void confirmToUser(User user, SupportMessage message) {
+		try {
+			emailRepository.sendSupportConfirmationEmail(new SupportConfirmation(
+					user.getEmail(),
+					user.getFirstName(),
+					message.getCategory().label(),
+					message.getMessage(),
+					message.getId(),
+					message.getCreatedAt()));
+		} catch (RuntimeException e) {
+			log.warn("Accusé de réception du message support {} non envoyé", message.getId(), e);
+		}
 	}
 }

@@ -2,6 +2,7 @@ package com.beyond.bycontract.subscription.application.port;
 
 import com.beyond.bycontract.subscription.domain.model.BillingInfo;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface PaymentGateway {
@@ -10,10 +11,21 @@ public interface PaymentGateway {
 
     record SubscriptionSnapshot(String status, boolean cancelAtPeriodEnd) {}
 
-    // Le client existe déjà (créé avant le paiement) : Checkout collecte l'adresse de facturation, préremplie avec la sienne,
-    // et l'enregistre sur le client pour qu'elle figure sur la première facture
-    String createCheckoutSession(UUID idUser, String stripeIdCustomer, String idPrice, String successUrl, String cancelUrl);
+    // Offre récurrente ; unitAmount en centimes, hors taxes ; intervalCount : « tous les 2 jours » = interval day, intervalCount 2
+    record Plan(String priceId, String productId, String name, long unitAmount, String currency, String interval, long intervalCount, String description) {}
 
+    // Abonnement créé : plan et fin de période pour l'affichage ; paymentClientSecret non nul seulement si la banque exige le 3D Secure
+    record CreatedSubscription(String id, String status, Long currentPeriodEnd, String planName, Double planPrice, String paymentClientSecret) {}
+
+    // Offres actives de Stripe, sans filtre : le service retient celles qui sont proposées
+    List<Plan> listPlans();
+
+    // Rattache une carte pas encore liée à un client (IllegalArgumentException si ce n'est pas une carte) ; PaymentFailedException si la banque la refuse
+    CardPaymentMethod attachPaymentMethod(String stripeIdCustomer, String paymentMethodId);
+
+    // Crée l'abonnement avec cette carte : l'essai s'arrête et le premier prélèvement est immédiat.
+    // PaymentFailedException si la carte est refusée (l'abonnement incomplet est alors résilié)
+    CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId);
     String createCustomer(UUID idUser, String email, String name);
 
     // Nom, e-mail et adresse du client ; une adresse jamais renseignée donne une première ligne vide

@@ -145,7 +145,7 @@ public class SignatureService {
 		CreatedSubmission created = gateway.createSubmission(new SignatureGateway.CreateSubmissionCommand(
 				contract.getName(),
 				html,
-				renderer.footer(contract.getName()),
+				watermarkFor(author),
 				signerInputs,
 				author.getEmail(),
 				author.getEmail(),
@@ -226,7 +226,7 @@ public class SignatureService {
 		CreatedSubmission created = gateway.createSubmission(new SignatureGateway.CreateSubmissionCommand(
 				letter.getTitle(),
 				html,
-				renderer.footer(letter.getTitle()),
+				watermarkFor(author),
 				signerInputs,
 				author.getEmail(),
 				author.getEmail(),
@@ -313,7 +313,7 @@ public class SignatureService {
 		CreatedSubmission created = gateway.createSubmission(new SignatureGateway.CreateSubmissionCommand(
 				amendment.getTitle(),
 				html,
-				renderer.footer(amendment.getTitle()),
+				watermarkFor(author),
 				signerInputs,
 				author.getEmail(),
 				author.getEmail(),
@@ -484,6 +484,11 @@ public class SignatureService {
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException("SHA-256 indisponible", e);
 		}
+	}
+
+	// Filigrane « Document édité grâce à BYCONTRACT » pendant l'essai ; aucun pied de page avec un abonnement payant
+	private String watermarkFor(User author) {
+		return author.hasPaidSubscription() ? null : renderer.trialWatermark();
 	}
 
 	// Les accolades sont des variables dans les emails DocuSeal ({{submitter.link}}) : on neutralise celles saisies par l'utilisateur

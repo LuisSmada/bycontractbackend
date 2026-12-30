@@ -1,6 +1,7 @@
 package com.beyond.bycontract.deadline.application.service;
 
 import com.beyond.bycontract.contract.domain.model.Contract;
+import com.beyond.bycontract.contract.domain.model.ContractFieldRules;
 import com.beyond.bycontract.contract.domain.model.ContractStatus;
 import com.beyond.bycontract.contract.domain.repository.ContractRepository;
 import com.beyond.bycontract.deadline.domain.model.Deadline;
@@ -57,11 +58,14 @@ public class DeadlineSyncService {
 		}
 
 		boolean signed = contract.getContractStatus() == ContractStatus.SIGNED || contract.getContractStatus() == ContractStatus.ACTIVE;
-		if (!signed || (contract.getExpirationDate() == null && contract.getTerminationDate() == null)) {
+		// Les règles du type de contrat (champ masqué) ne s'appliquent qu'à la génération : des échéances déjà créées restent maintenues telles quelles
+		ContractFieldRules rules = openSystem.isEmpty() ? ContractFieldRules.of(contract.getContractType()) : ContractFieldRules.ALL_OPTIONAL;
+		LocalDate expirationDate = rules.expirationDate().isHidden() ? null : contract.getExpirationDate();
+		if (!signed || (expirationDate == null && contract.getTerminationDate() == null)) {
 			return;
 		}
 
-		Map<DeadlineType, Planned> expected = expectedDeadlines(contract);
+		Map<DeadlineType, Planned> expected = expectedDeadlines(contract, rules);
 
 		for (Map.Entry<DeadlineType, Planned> entry : expected.entrySet()) {
 			Optional<Deadline> existing = openSystem.stream().filter(d -> d.getType() == entry.getKey()).findFirst();
@@ -92,22 +96,27 @@ public class DeadlineSyncService {
 	 * dépassée : elle sera « en retard »). Une non-reconduction notifiée remplace la reconduction par l'expiration, et une
 	 * résiliation annoncée par la fin du contrat à sa date : il n'y a plus de préavis à envoyer.
 	 */
-	private Map<DeadlineType, Planned> expectedDeadlines(Contract contract) {
+	private Map<DeadlineType, Planned> expectedDeadlines(Contract contract, ContractFieldRules rules) {
 		Map<DeadlineType, Planned> expected = new LinkedHashMap<>();
-		LocalDate expiration = contract.getExpirationDate();
+		// Un champ masqué par le type du contrat n'engendre aucune échéance
+		LocalDate expiration = rules.expirationDate().isHidden() ? null : contract.getExpirationDate();
 
 		if (contract.getTerminationDate() != null) {
 			expected.put(DeadlineType.EXPIRATION, new Planned("Fin du contrat — " + contract.getName(), contract.getTerminationDate()));
 			return expected;
 		}
+		if (expiration == null) {
+			return expected;
+		}
 
 		boolean renewalCancelled = contract.getNonRenewalNotifiedAt() != null;
-		if (Boolean.TRUE.equals(contract.getAutoRenew()) && !renewalCancelled) {
+		boolean autoRenew = !rules.autoRenew().isHidden() && Boolean.TRUE.equals(contract.getAutoRenew());
+		if (autoRenew && !renewalCancelled) {
 			expected.put(DeadlineType.RENEWAL, new Planned("Reconduction tacite — " + contract.getName(), expiration));
 		} else {
 			expected.put(DeadlineType.EXPIRATION, new Planned("Expiration — " + contract.getName(), expiration));
 		}
-		Integer notice = contract.getNoticePeriodDays();
+		Integer notice = rules.noticePeriodDays().isHidden() ? null : contract.getNoticePeriodDays();
 		if (!renewalCancelled && notice != null && notice > 0) {
 			expected.put(DeadlineType.NOTICE_PERIOD, new Planned("Fin du préavis — " + contract.getName(), expiration.minusDays(notice)));
 		}
@@ -131,7 +140,8 @@ public class DeadlineSyncService {
 			return;
 		}
 
-		Map<DeadlineType, Planned> expected = expectedDeadlines(contract);
+		// Des échéances existent déjà : elles suivent le contrat tel qu'il est, sans les règles de son type (champ masqué après coup)
+		Map<DeadlineType, Planned> expected = expectedDeadlines(contract, ContractFieldRules.ALL_OPTIONAL);
 		LocalDateTime now = LocalDateTime.now(clock);
 		for (Deadline deadline : deadlineRepository.findOpenSystemByContractId(contractId)) {
 			Planned planned = expected.get(deadline.getType());
