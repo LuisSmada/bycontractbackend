@@ -3,8 +3,11 @@ package com.beyond.bycontract.subscription.application.service;
 import com.beyond.bycontract.shared.exception.ExternalServiceException;
 import com.beyond.bycontract.subscription.application.dto.FacturationInformationsResponse;
 import com.beyond.bycontract.subscription.application.dto.InvoiceResponse;
+import com.beyond.bycontract.subscription.application.dto.PlanResponse;
+import com.beyond.bycontract.subscription.application.dto.SubscriptionCreatedResponse;
 import com.beyond.bycontract.subscription.application.dto.SubscriptionStatusResponse;
 import com.beyond.bycontract.subscription.application.port.PaymentGateway;
+import com.beyond.bycontract.subscription.domain.exception.BillingInfoRequiredException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentFailedException;
 import com.beyond.bycontract.subscription.domain.exception.PaymentMethodNotOwnedException;
 import com.beyond.bycontract.subscription.domain.model.BillingInfo;
@@ -13,20 +16,17 @@ import com.beyond.bycontract.user.domain.model.User;
 import com.beyond.bycontract.user.domain.repository.UserRepository;
 import com.stripe.exception.StripeException;
 import com.stripe.model.*;
-import com.stripe.model.billingportal.Session;
-import com.stripe.param.CustomerCreateParams;
-import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.SubscriptionUpdateParams;
-import com.stripe.param.billingportal.SessionCreateParams;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
 
@@ -35,21 +35,95 @@ import java.util.*;
 @Slf4j
 public class SubscriptionService {
 
-    private final PaymentGateway paymentGateway;
-    private  final UserRepository userRepository;
+    // En deçà, l'essai est presque fini : on prélève tout de suite plutôt que de programmer un prélèvement imminent
+    private static final Duration MIN_TRIAL_LEFT_TO_DEFER_PAYMENT = Duration.ofHours(1);
 
-    @Transactional
-    public String createCheckoutSession(UUID idUser, String idPrice, String successUrl, String cancelUrl) {
-        // Le verrou sérialise les appels simultanés : un seul client Stripe est créé
+    private final PaymentGateway paymentGateway;
+    private final UserRepository userRepository;
+    private final PlanCatalog planCatalog;
+
+    public List<PlanResponse> getPlans() {
+        return planCatalog.plans();
+    }
+
+    /**
+     * Abonne l'utilisateur à une offre avec une carte enregistrée via le SetupIntent. Pendant l'essai, le premier prélèvement a lieu
+     * à la fin de l'essai ; sinon il est immédiat. Si la banque exige le 3D Secure, la réponse porte le client_secret à confirmer
+     * côté front, puis l'abonnement s'active (webhook, ou relecture du statut).
+     */
+    @Transactional(noRollbackFor = PaymentFailedException.class)
+    public SubscriptionCreatedResponse subscribe(UUID idUser, String priceId, String paymentMethodId) {
+        PlanResponse plan = planCatalog.find(priceId)
+                .orElseThrow(() -> new IllegalArgumentException("Cette offre n'existe pas ou n'est plus proposée."));
+
+        // Le verrou sérialise les appels simultanés : un seul abonnement est créé
         User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
-        if("active".equals(user.getStripeSubscriptionStatus())) {
-            throw new IllegalStateException("L'utilisateur possède déjà un abonnement actif.");
+        releaseAbandonedSubscription(user);
+        assertNotAlreadySubscribed(user);
+
+        // La première facture ne sort jamais sans nom ni adresse : ils sont demandés avant l'abonnement (PUT /subscriptions/billing-info)
+        String stripeIdCustomer = user.getStripeIdCustomer();
+        if (stripeIdCustomer == null || stripeIdCustomer.isBlank()
+                || !paymentGateway.getBillingInfo(stripeIdCustomer, user.getEmail()).isComplete()) {
+            throw new BillingInfoRequiredException("Renseignez le nom et l'adresse de facturation avant de vous abonner.");
         }
 
-        // Le client existe toujours avant le paiement : Checkout y enregistre l'adresse de facturation, et la première facture
-        // reprend celle qu'il avait saisie pendant l'essai
-        String stripeIdCustomer = ensureStripeCustomer(user);
-        return paymentGateway.createCheckoutSession(user.getId(), stripeIdCustomer, idPrice, successUrl, cancelUrl);
+        PaymentGateway.CardPaymentMethod card = paymentGateway.getCardPaymentMethod(paymentMethodId);
+        if (card.stripeIdCustomer() == null) {
+            card = paymentGateway.attachPaymentMethod(stripeIdCustomer, paymentMethodId);
+        } else if (!card.stripeIdCustomer().equals(stripeIdCustomer)) {
+            throw new PaymentMethodNotOwnedException("Cette carte n'appartient pas à votre compte.");
+        }
+        paymentGateway.setDefaultPaymentMethod(stripeIdCustomer, null, card.id());
+
+        PaymentGateway.CreatedSubscription created = paymentGateway.createSubscription(user.getId(), stripeIdCustomer, plan.priceId(), card.id(), trialEndToDefer(user));
+
+        user.updateIdSubscription(created.id());
+        user.updateSubscriptionStatus(created.status());
+        user.setCardData(card.brand(), card.last4());
+        if (created.planName() != null && created.planPrice() != null) {
+            user.setPlanData(created.planName(), created.planPrice(), created.currentPeriodEnd());
+        } else {
+            user.updatePeriodEnd(created.currentPeriodEnd());
+        }
+        userRepository.updateUser(user);
+
+        return SubscriptionCreatedResponse.of(toStatusResponse(user), created.paymentClientSecret());
+    }
+
+    // Une tentative restée en attente de 3D Secure, ou expirée, ne doit pas empêcher de réessayer
+    private void releaseAbandonedSubscription(User user) {
+        String status = user.getStripeSubscriptionStatus();
+        if (!user.hasStripeSubscription() || !("incomplete".equals(status) || "incomplete_expired".equals(status))) {
+            return;
+        }
+        if ("incomplete".equals(status)) {
+            paymentGateway.cancelSubscriptionNow(user.getStripeIdSubscription());
+        }
+        user.cancelSubscription();
+        userRepository.updateUser(user);
+    }
+
+    private static void assertNotAlreadySubscribed(User user) {
+        String status = user.getStripeSubscriptionStatus();
+        if ("cancel_at_period_end".equals(status)) {
+            throw new IllegalStateException("Votre abonnement est résilié à la fin de la période en cours : réactivez-le au lieu d'en créer un nouveau.");
+        }
+        if ("past_due".equals(status) || "unpaid".equals(status)) {
+            throw new IllegalStateException("Votre dernier paiement a échoué : mettez à jour votre carte pour régulariser votre abonnement.");
+        }
+        if ("active".equals(status) || (user.hasStripeSubscription() && !"canceled".equals(status))) {
+            throw new IllegalStateException("Vous avez déjà un abonnement actif.");
+        }
+    }
+
+    // Pendant l'essai, l'abonnement démarre à la fin de l'essai ; null : premier prélèvement immédiat
+    private static Instant trialEndToDefer(User user) {
+        if (!"trialing".equals(user.getStripeSubscriptionStatus()) || user.getTrialEndDate() == null) {
+            return null;
+        }
+        Instant trialEnd = user.getTrialEndDate().atZone(ZoneId.systemDefault()).toInstant();
+        return trialEnd.isAfter(Instant.now().plus(MIN_TRIAL_LEFT_TO_DEFER_PAYMENT)) ? trialEnd : null;
     }
 
     private String ensureStripeCustomer(User user) {
@@ -62,33 +136,41 @@ public class SubscriptionService {
         return stripeIdCustomer;
     }
 
-    public String createCustomerPortalSession(UUID idUser, String returnUrl) {
-        User user = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
-        String stripeIdCustomer = user.getStripeIdCustomer();
-        if (stripeIdCustomer == null) {
-            throw new IllegalStateException("Cet utilisateur n'a pas encore de profil de facturation Stripe");
-        }
-
-        try {
-            SessionCreateParams params = SessionCreateParams.builder()
-                    .setCustomer(stripeIdCustomer)
-                    //L URL vers lequel Stripe renverra l utilisateur quand il cliquera sur Retour a BYCONTRACT
-                    .setReturnUrl(returnUrl)
-                    .build();
-
-            Session portalSession = Session.create(params);
-
-            //Return the URL generated by Stripe
-            return portalSession.getUrl();
-        }catch (StripeException e) {
-            log.error("Erreur de la creation du portail client Stripe pour {}", stripeIdCustomer, e);
-            throw new ExternalServiceException("Impossible d ouvrir le portail de facturation Stripe", e);
-        }
-    }
-
+    @Transactional
     public SubscriptionStatusResponse getSubscriptionData(UUID idUser) {
         User user = userRepository.getUserById(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+        if (awaitsStripeConfirmation(user)) {
+            user = refreshStatusFromStripe(idUser, user);
+        }
         return toStatusResponse(user);
+    }
+
+    // 3D Secure à confirmer, ou fin d'un essai déjà abonné : Stripe décide, et son webhook peut arriver après la relecture du front
+    private static boolean awaitsStripeConfirmation(User user) {
+        if (!user.hasStripeSubscription()) {
+            return false;
+        }
+        String status = user.getStripeSubscriptionStatus();
+        return "incomplete".equals(status)
+                || ("trialing".equals(status) && user.getTrialEndDate() != null && user.getTrialEndDate().isBefore(LocalDateTime.now()));
+    }
+
+    private User refreshStatusFromStripe(UUID idUser, User current) {
+        PaymentGateway.SubscriptionSnapshot subscription;
+        try {
+            subscription = paymentGateway.getSubscription(current.getStripeIdSubscription());
+        } catch (ExternalServiceException e) {
+            // Stripe indisponible : le statut enregistré reste affiché, le webhook le corrigera
+            return current;
+        }
+        User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
+        user.updateSubscriptionStatus(localStatus(subscription));
+        return userRepository.updateUser(user);
+    }
+
+    // Même règle que le webhook customer.subscription.updated
+    private static String localStatus(PaymentGateway.SubscriptionSnapshot subscription) {
+        return "active".equals(subscription.status()) && subscription.cancelAtPeriodEnd() ? "cancel_at_period_end" : subscription.status();
     }
 
     private SubscriptionStatusResponse toStatusResponse(User user) {
@@ -159,9 +241,7 @@ public class SubscriptionService {
         User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
         user.setCardData(card.brand(), card.last4());
         if (subscription != null) {
-            // Même règle que le webhook customer.subscription.updated
-            boolean cancelAtPeriodEnd = "active".equals(subscription.status()) && subscription.cancelAtPeriodEnd();
-            user.updateSubscriptionStatus(cancelAtPeriodEnd ? "cancel_at_period_end" : subscription.status());
+            user.updateSubscriptionStatus(localStatus(subscription));
         }
         userRepository.updateUser(user);
 
@@ -257,10 +337,10 @@ public class SubscriptionService {
                     .setCancelAtPeriodEnd(cancelAtPeriodEnd)
                     .build();
 
-            subscription.update(params);
+            Subscription updated = subscription.update(params);
 
-            // Mise à jour immédiate en base pour une UX instantanée
-            user.updateSubscriptionStatus(cancelAtPeriodEnd ? "cancel_at_period_end" : "active");
+            // Mise à jour immédiate en base pour une UX instantanée ; réactiver rend le statut réel (un essai reste « trialing »)
+            user.updateSubscriptionStatus(cancelAtPeriodEnd ? "cancel_at_period_end" : updated.getStatus());
             userRepository.updateUser(user);
 
         } catch (StripeException e) {

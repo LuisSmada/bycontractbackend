@@ -210,15 +210,6 @@ public class User {
 		}
 	}
 
-	public void activateSubscription(String idCustomer, String idSubscription) {
-		if(idCustomer == null || idSubscription == null) {
-			throw new IllegalArgumentException("Les identifiants Stripe sont requis pour activer l'abonnement.");
-		}
-		this.stripeIdCustomer = idCustomer;
-		this.stripeIdSubscription = idSubscription;
-		this.stripeSubscriptionStatus = "active";
-	}
-
 	public void updateSubscriptionStatus(String newStatus) {
 		this.stripeSubscriptionStatus = newStatus;
 	}
@@ -263,8 +254,14 @@ public class User {
 		};
 	}
 
+	public boolean hasStripeSubscription() {
+		return this.stripeIdSubscription != null && !this.stripeIdSubscription.isBlank();
+	}
+
+	// Un essai déjà abonné (le prélèvement est programmé) est piloté par Stripe : il passe à "active" ou "past_due" à son terme
 	public boolean isTrialExpired() {
-		return "trialing".equals(this.stripeSubscriptionStatus) && this.trialEndDate != null && this.trialEndDate.isBefore(LocalDateTime.now());
+		return "trialing".equals(this.stripeSubscriptionStatus) && !hasStripeSubscription()
+				&& this.trialEndDate != null && this.trialEndDate.isBefore(LocalDateTime.now());
 	}
 
 	public void expireTrial() {

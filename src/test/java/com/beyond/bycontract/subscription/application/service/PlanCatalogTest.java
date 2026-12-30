@@ -1,0 +1,89 @@
+package com.beyond.bycontract.subscription.application.service;
+
+import com.beyond.bycontract.subscription.application.dto.PlanResponse;
+import com.beyond.bycontract.subscription.application.port.PaymentGateway;
+import com.beyond.bycontract.subscription.application.port.PaymentGateway.Plan;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class PlanCatalogTest {
+
+	private static final Plan MONTHLY = new Plan("price_month", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités");
+	private static final Plan YEARLY = new Plan("price_year", "BYCONTRACT Pro", 19900, "EUR", "year", " ");
+	private static final Plan OTHER = new Plan("price_other", "Autre", 500, "EUR", "month", null);
+
+	private final PaymentGateway gateway = mock(PaymentGateway.class);
+
+	private static class MutableClock extends Clock {
+		Instant now = Instant.parse("2026-12-30T10:00:00Z");
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneId.of("Europe/Paris");
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
+	}
+
+	@Test
+	void amountsAreInUnitsMonthlyComesFirstAndABlankDescriptionBecomesNull() {
+		when(gateway.listPlans()).thenReturn(List.of(YEARLY, MONTHLY));
+
+		List<PlanResponse> plans = new PlanCatalog(gateway, new MutableClock(), "").plans();
+
+		assertEquals(List.of("price_month", "price_year"), plans.stream().map(PlanResponse::priceId).toList());
+		assertEquals(new BigDecimal("19.90"), plans.get(0).amount());
+		assertEquals("Toutes les fonctionnalités", plans.get(0).description());
+		assertEquals(new BigDecimal("199.00"), plans.get(1).amount());
+		assertNull(plans.get(1).description());
+	}
+
+	@Test
+	void onlyTheConfiguredOffersAreProposedAndNoOtherPriceCanBeBought() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, OTHER));
+		PlanCatalog catalog = new PlanCatalog(gateway, new MutableClock(), " price_month , price_year ");
+
+		assertEquals(2, catalog.plans().size());
+		assertTrue(catalog.find("price_month").isPresent());
+		assertTrue(catalog.find("price_other").isEmpty());
+	}
+
+	@Test
+	void withoutConfigurationEveryActiveOfferIsProposed() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, OTHER));
+
+		assertEquals(3, new PlanCatalog(gateway, new MutableClock(), "").plans().size());
+	}
+
+	@Test
+	void stripeIsCalledOnceEveryFiveMinutesNotOnEveryDisplay() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY));
+		MutableClock clock = new MutableClock();
+		PlanCatalog catalog = new PlanCatalog(gateway, clock, "");
+
+		catalog.plans();
+		clock.now = clock.now.plusSeconds(4 * 60);
+		catalog.plans();
+		verify(gateway, times(1)).listPlans();
+
+		clock.now = clock.now.plusSeconds(2 * 60);
+		catalog.plans();
+		verify(gateway, times(2)).listPlans();
+	}
+}

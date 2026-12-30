@@ -9,57 +9,154 @@ import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Customer;
 import com.stripe.model.Invoice;
+import com.stripe.model.PaymentIntent;
 import com.stripe.model.PaymentMethod;
+import com.stripe.model.Price;
 import com.stripe.model.SetupIntent;
 import com.stripe.model.Subscription;
-import com.stripe.model.checkout.Session;
+import com.stripe.model.SubscriptionItem;
 import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.InvoicePayParams;
+import com.stripe.param.PaymentMethodAttachParams;
+import com.stripe.param.PriceListParams;
 import com.stripe.param.SetupIntentCreateParams;
+import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionUpdateParams;
-import com.stripe.param.checkout.SessionCreateParams;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Component
 @Slf4j
 public class StripePaymentGatewayAdapter implements PaymentGateway {
 
-    @Override
-    public String createCheckoutSession(UUID idUser, String stripeIdCustomer, String idPrice, String successUrl, String cancelUrl) {
-        try {
-            SessionCreateParams params = SessionCreateParams.builder()
-                    // Mode Abonnement
-                    .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
-                    .setClientReferenceId(idUser.toString())
-                    .addPaymentMethodType(SessionCreateParams.PaymentMethodType.CARD)
-                    .setSuccessUrl(successUrl)
-                    .setCancelUrl(cancelUrl)
-                    .addLineItem(SessionCreateParams.LineItem.builder()
-                            .setPrice(idPrice)
-                            .setQuantity(1L)
-                            .build())
-                    // IMPORTANT : Permet de retrouver l'utilisateur dans le Webhook
-                    .putMetadata("idUser", idUser.toString())
-                    .setCustomer(stripeIdCustomer)
-                    // La première facture ne sort jamais sans nom ni adresse : Checkout les demande (préremplis avec ceux du client)
-                    // et les enregistre sur le client ; il n'écrase donc jamais une adresse déjà saisie par une adresse vide
-                    .setBillingAddressCollection(SessionCreateParams.BillingAddressCollection.REQUIRED)
-                    .setCustomerUpdate(SessionCreateParams.CustomerUpdate.builder()
-                            .setName(SessionCreateParams.CustomerUpdate.Name.AUTO)
-                            .setAddress(SessionCreateParams.CustomerUpdate.Address.AUTO)
-                            .build())
-                    .build();
+    private static final String CARD_REFUSED = "Le paiement a été refusé par la banque. Vérifiez votre carte ou essayez-en une autre.";
 
-            return Session.create(params).getUrl();
-        } catch (Exception e) {
-            log.error("Échec de la création de la session Stripe Checkout", e);
-            throw new ExternalServiceException("Erreur lors de la création de la session Stripe", e);
+    @Override
+    public List<Plan> listPlans() {
+        try {
+            List<Price> prices = Price.list(PriceListParams.builder()
+                    .setActive(true)
+                    .setType(PriceListParams.Type.RECURRING)
+                    .setLimit(100L)
+                    .addExpand("data.product")
+                    .build()).getData();
+
+            return prices.stream()
+                    .filter(price -> price.getUnitAmount() != null && price.getRecurring() != null
+                            && ("month".equals(price.getRecurring().getInterval()) || "year".equals(price.getRecurring().getInterval()))
+                            && Long.valueOf(1L).equals(price.getRecurring().getIntervalCount())
+                            && price.getProductObject() != null && Boolean.TRUE.equals(price.getProductObject().getActive()))
+                    .map(price -> new Plan(
+                            price.getId(),
+                            price.getProductObject().getName(),
+                            price.getUnitAmount(),
+                            price.getCurrency().toUpperCase(Locale.ROOT),
+                            price.getRecurring().getInterval(),
+                            price.getProductObject().getDescription()))
+                    .toList();
+        } catch (StripeException e) {
+            throw stripeFailure("lecture des offres", e);
+        }
+    }
+
+    @Override
+    public CardPaymentMethod attachPaymentMethod(String stripeIdCustomer, String paymentMethodId) {
+        try {
+            PaymentMethod paymentMethod = PaymentMethod.retrieve(paymentMethodId)
+                    .attach(PaymentMethodAttachParams.builder().setCustomer(stripeIdCustomer).build());
+            return new CardPaymentMethod(paymentMethod.getId(), paymentMethod.getCustomer(), paymentMethod.getCard().getBrand(), paymentMethod.getCard().getLast4());
+        } catch (CardException e) {
+            log.warn("Carte refusée au rattachement pour le client {} : {}", stripeIdCustomer, e.getMessage());
+            throw new PaymentFailedException(CARD_REFUSED, e);
+        } catch (StripeException e) {
+            throw stripeFailure("rattachement de la carte", e);
+        }
+    }
+
+    @Override
+    public CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId, Instant trialEnd) {
+        Subscription subscription = null;
+        try {
+            SubscriptionCreateParams.Builder params = SubscriptionCreateParams.builder()
+                    .setCustomer(stripeIdCustomer)
+                    .addItem(SubscriptionCreateParams.Item.builder().setPrice(priceId).build())
+                    .setDefaultPaymentMethod(paymentMethodId)
+                    // Si le premier paiement n'aboutit pas, l'abonnement reste « incomplete » au lieu d'une erreur : on distingue
+                    // ensuite le 3D Secure (à confirmer par le front) du refus de la banque
+                    .setPaymentBehavior(SubscriptionCreateParams.PaymentBehavior.ALLOW_INCOMPLETE)
+                    // Permet de retrouver l'utilisateur dans les webhooks
+                    .putMetadata("idUser", idUser.toString())
+                    .addExpand("latest_invoice.confirmation_secret")
+                    .addExpand("items.data.price.product");
+            if (trialEnd != null) {
+                params.setTrialEnd(trialEnd.getEpochSecond());
+            }
+            subscription = Subscription.create(params.build());
+
+            String clientSecret = null;
+            if ("incomplete".equals(subscription.getStatus())) {
+                clientSecret = requiredAuthenticationSecret(subscription);
+            }
+
+            Long periodEnd = null;
+            String planName = null;
+            Double planPrice = null;
+            if (subscription.getItems() != null && !subscription.getItems().getData().isEmpty()) {
+                SubscriptionItem item = subscription.getItems().getData().get(0);
+                periodEnd = item.getCurrentPeriodEnd();
+                Price price = item.getPrice();
+                if (price != null) {
+                    planPrice = price.getUnitAmount() == null ? null : price.getUnitAmount() / 100.0;
+                    planName = price.getProductObject() == null ? null : price.getProductObject().getName();
+                }
+            }
+            return new CreatedSubscription(subscription.getId(), subscription.getStatus(), periodEnd, planName, planPrice, clientSecret);
+        } catch (PaymentFailedException e) {
+            cancelQuietly(subscription);
+            throw e;
+        } catch (CardException e) {
+            log.warn("Abonnement refusé pour le client {} : {}", stripeIdCustomer, e.getMessage());
+            cancelQuietly(subscription);
+            throw new PaymentFailedException(CARD_REFUSED, e);
+        } catch (StripeException e) {
+            cancelQuietly(subscription);
+            throw stripeFailure("création de l'abonnement", e);
+        }
+    }
+
+    // Abonnement « incomplete » : retourne le client_secret si la banque exige le 3D Secure, lève PaymentFailedException si elle refuse
+    private String requiredAuthenticationSecret(Subscription subscription) throws StripeException {
+        Invoice invoice = subscription.getLatestInvoiceObject();
+        String clientSecret = invoice != null && invoice.getConfirmationSecret() != null ? invoice.getConfirmationSecret().getClientSecret() : null;
+        int separator = clientSecret == null ? -1 : clientSecret.indexOf("_secret_");
+        if (separator < 0) {
+            throw new PaymentFailedException(CARD_REFUSED);
+        }
+
+        String paymentIntentStatus = PaymentIntent.retrieve(clientSecret.substring(0, separator)).getStatus();
+        return switch (paymentIntentStatus) {
+            case "requires_action" -> clientSecret;
+            // Paiement en cours de traitement : le webhook activera l'abonnement
+            case "processing", "succeeded" -> null;
+            default -> throw new PaymentFailedException(CARD_REFUSED);
+        };
+    }
+
+    private void cancelQuietly(Subscription subscription) {
+        if (subscription == null) {
+            return;
+        }
+        try {
+            subscription.cancel();
+        } catch (StripeException e) {
+            log.error("Impossible de résilier l'abonnement incomplet {}", subscription.getId(), e);
         }
     }
 
@@ -188,7 +285,7 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
             openInvoices.get(0).pay(InvoicePayParams.builder().setPaymentMethod(paymentMethodId).build());
         } catch (CardException e) {
             log.warn("Paiement de la facture refusé pour le client {} : {}", stripeIdCustomer, e.getMessage());
-            throw new PaymentFailedException("Le paiement a été refusé par la banque. Vérifiez votre carte ou essayez-en une autre.", e);
+            throw new PaymentFailedException(CARD_REFUSED, e);
         } catch (StripeException e) {
             throw stripeFailure("paiement de la facture", e);
         }

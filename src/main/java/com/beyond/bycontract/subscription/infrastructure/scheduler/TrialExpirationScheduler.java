@@ -39,6 +39,10 @@ public class TrialExpirationScheduler {
         List<User> users = userRepository.findUsersInTrialEndingBetween(startOfDay, endOfDay);
 
         for(User user : users) {
+            // Déjà abonné : Stripe envoie lui-même son rappel de fin d'essai (webhook trial_will_end)
+            if (user.hasStripeSubscription()) {
+                continue;
+            }
             try {
                 emailRepository.sendTrialEndingEmail(user.getEmail(), user.getFirstName(), frontendUrl);
             }catch (Exception e) {
@@ -57,6 +61,10 @@ public class TrialExpirationScheduler {
         List<User> expiredUsers = userRepository.findUsersWithExpiredTrials(now);
 
         for (User user : expiredUsers) {
+            // Déjà abonné : le prélèvement de fin d'essai est géré par Stripe, le compte reste actif
+            if (user.hasStripeSubscription()) {
+                continue;
+            }
             try {
                 user.expireTrial();
                 userRepository.updateUser(user);

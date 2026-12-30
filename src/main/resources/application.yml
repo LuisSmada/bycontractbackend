@@ -101,6 +101,9 @@ stripe:
     secretKey: ${STRIPE_API_SECRETKEY}
   webhook:
     secret: ${STRIPE_WEBHOOK_SECRET}
+  plans:
+    # Offres proposées (identifiants price_..., séparés par des virgules). Vide : toutes les offres mensuelles et annuelles actives
+    price-ids: ${STRIPE_PLAN_PRICE_IDS:}
 
 # Configuration DocuSeal (signature électronique)
 docuseal:
