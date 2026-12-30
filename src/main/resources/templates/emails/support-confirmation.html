@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+            margin: 0;
+            padding: 40px 20px;
+            color: #334155;
+        }
+        .container {
+            background-color: #ffffff;
+            max-width: 600px;
+            margin: 0 auto;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+        .brand-accent { height: 6px; background: linear-gradient(90deg, #4f46e5 0%, #818cf8 100%); }
+        .content-wrapper { padding: 40px; }
+        .logo-container { text-align: center; margin-bottom: 24px; }
+        .logo-container img { height: 60px; }
+        h1 { font-size: 21px; color: #0f172a; text-align: center; margin: 0 0 24px 0; }
+        p { font-size: 15px; line-height: 1.6; margin: 0 0 16px 0; }
+        .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin: 0 0 8px 0; }
+        .message {
+            background-color: #f8fafc; border-left: 4px solid #cbd5e1; border-radius: 0 8px 8px 0;
+            padding: 16px 20px; margin: 0 0 24px 0; font-size: 14.5px; line-height: 1.6; color: #475569;
+            white-space: pre-wrap; word-wrap: break-word;
+        }
+        .card { background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 20px; margin: 0 0 24px 0; }
+        .card table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .card td { padding: 6px 0; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+        .card tr:last-child td { border-bottom: none; }
+        .card td.key { color: #64748b; width: 120px; padding-right: 12px; }
+        .card td.val { color: #0f172a; font-weight: 600; }
+        .note {
+            background-color: #f1f5f9; border-left: 4px solid #cbd5e1; padding: 16px; border-radius: 0 8px 8px 0;
+            font-size: 13.5px; color: #475569; line-height: 1.5;
+        }
+        .footer {
+            background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 24px 40px;
+            text-align: center; font-size: 13px; color: #64748b;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="brand-accent"></div>
+    <div class="content-wrapper">
+        <div class="logo-container">
+            <img src="cid:logoImage" alt="BYCONTRACT Logo" />
+        </div>
+
+        <h1>Nous avons bien reçu votre message</h1>
+        <p>Bonjour <span th:text="${firstName}">Client</span>,</p>
+        <p>
+            Votre message a bien été transmis à l'équipe <strong>BYCONTRACT</strong>.
+            Nous vous répondrons par e-mail, à l'adresse de votre compte, dès que possible.
+        </p>
+
+        <div class="card">
+            <table>
+                <tr><td class="key">Objet</td><td class="val" th:text="${category}">Un problème technique</td></tr>
+                <tr><td class="key">Envoyé le</td><td class="val" th:text="${receivedAt}">21 décembre 2026 à 10:30</td></tr>
+                <tr><td class="key">Référence</td><td class="val" th:text="${reference}">00000000</td></tr>
+            </table>
+        </div>
+
+        <p class="label">Votre message</p>
+        <!-- th:text échappe le contenu : un message contenant du HTML s'affiche tel quel -->
+        <div class="message" th:text="${message}">Message</div>
+
+        <div class="note">
+            Cet e-mail est envoyé automatiquement : merci de ne pas y répondre.
+            Pour ajouter une précision, envoyez un nouveau message depuis l'aide de l'application en rappelant la référence ci-dessus.
+            Si vous n'êtes pas à l'origine de ce message, vous pouvez ignorer cet e-mail.
+        </div>
+    </div>
+
+    <div class="footer">
+        &copy; 2026 <strong>Groupe BEYOND</strong>. Tous droits réservés.
+    </div>
+</div>
+</body>
+</html>

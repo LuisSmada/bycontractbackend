@@ -1,5 +1,6 @@
 package com.beyond.bycontract.support;
 
+import com.beyond.bycontract.email.domain.model.SupportConfirmation;
 import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
 import com.beyond.bycontract.privacy.application.service.DataRetentionService;
@@ -227,6 +228,48 @@ class SupportApiIntegrationTest {
 
 		mvc.perform(post("/api/v1/support/messages").cookie(bob).contentType(MediaType.APPLICATION_JSON).content("{ \"category\": \"BUG\", \"message\": \"Bonjour\" }"))
 				.andExpect(status().isAccepted());
+	}
+
+	@Test
+	void theUserGetsAnAcknowledgementOnlyOnceTheSupportHasReceivedTheMessage() throws Exception {
+		UUID id = sendAndGetId("Le PDF ne se télécharge pas.");
+		// Rien n'est parti tant que le message n'est pas chez le support
+		verify(emailRepository, never()).sendSupportConfirmationEmail(any());
+
+		dispatcher.dispatch(id);
+		dispatcher.dispatch(id);
+
+		ArgumentCaptor<SupportConfirmation> confirmation = ArgumentCaptor.forClass(SupportConfirmation.class);
+		verify(emailRepository, times(1)).sendSupportConfirmationEmail(confirmation.capture());
+		assertEquals("ada@test.com", confirmation.getValue().to());
+		assertEquals("Ada", confirmation.getValue().firstName());
+		assertEquals("Un problème technique", confirmation.getValue().categoryLabel());
+		assertEquals("Le PDF ne se télécharge pas.", confirmation.getValue().message());
+		assertEquals(id, confirmation.getValue().messageId());
+	}
+
+	@Test
+	void noAcknowledgementIsSentWhenTheSupportDidNotGetTheMessageAndItIsSentOnTheRetry() throws Exception {
+		doThrow(new RuntimeException("SMTP indisponible")).when(emailRepository).sendSupportMessageEmail(any());
+		UUID id = sendAndGetId("Panne de messagerie");
+
+		dispatcher.dispatch(id);
+		verify(emailRepository, never()).sendSupportConfirmationEmail(any());
+
+		doNothing().when(emailRepository).sendSupportMessageEmail(any());
+		assertEquals(1, dispatcher.dispatchDue(now().plusHours(1)));
+		verify(emailRepository, times(1)).sendSupportConfirmationEmail(any());
+	}
+
+	@Test
+	void aFailedAcknowledgementNeverUndoesTheDeliveryToTheSupport() throws Exception {
+		doThrow(new RuntimeException("SMTP indisponible")).when(emailRepository).sendSupportConfirmationEmail(any());
+		UUID id = sendAndGetId("Accusé en panne");
+
+		assertTrue(dispatcher.dispatch(id));
+
+		assertEquals("EMAILED", column(id, "status"));
+		verify(emailRepository, times(1)).sendSupportMessageEmail(any());
 	}
 
 	@Test

@@ -2,6 +2,7 @@ package com.beyond.bycontract.email;
 
 import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.email.domain.model.DeadlineReminder;
+import com.beyond.bycontract.email.domain.model.SupportConfirmation;
 import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
@@ -120,6 +121,61 @@ class EmailTemplatesIntegrationTest {
 		assertTrue(body.contains("00000000-0000-0000-0000-000000000002"));
 		assertTrue(body.contains("00000000-0000-0000-0000-000000000001"));
 		assertTrue(text(message).startsWith("Le PDF ne se télécharge pas."));
+	}
+
+	@Test
+	void theSupportEmailFollowsTheBrandLayoutAndOffersAOneClickReply() throws Exception {
+		emailRepository.sendSupportMessageEmail(supportEmail("ada@test.com", "Ada Lovelace", "Le PDF ne se télécharge pas."));
+
+		MimeMessage message = sentMessage();
+		String body = html(message);
+		assertTrue(body.contains("cid:logoImage"));
+		assertTrue(body.contains("brand-accent"));
+		assertTrue(body.contains("Groupe BEYOND"));
+		assertTrue(body.contains("mailto:ada@test.com"));
+		assertTrue(body.contains("Un problème technique"));
+		// Le logo est bien joint au message, sinon l'image apparaît cassée
+		assertTrue(hasInlinePart(message, "<logoImage>"));
+	}
+
+	@Test
+	void theConfirmationComesFromTheNoReplyAddressToTheUserAndRepeatsTheirMessage() throws Exception {
+		emailRepository.sendSupportConfirmationEmail(new SupportConfirmation("ada@test.com", "Ada", "Un problème technique",
+				"Le PDF ne se télécharge pas.\n<script>alert(1)</script>", java.util.UUID.fromString("abcdef12-0000-0000-0000-000000000001"),
+				java.time.LocalDateTime.of(2026, 12, 21, 10, 30)));
+
+		MimeMessage message = sentMessage();
+		assertEquals("Nous avons bien reçu votre message - BYCONTRACT", message.getSubject());
+		assertEquals("noreply@example.com", ((jakarta.mail.internet.InternetAddress) message.getFrom()[0]).getAddress());
+		assertEquals("ada@test.com", ((jakarta.mail.internet.InternetAddress) message.getAllRecipients()[0]).getAddress());
+		assertEquals("auto-generated", message.getHeader("Auto-Submitted")[0]);
+		assertNull(message.getHeader("List-Unsubscribe"));
+
+		String body = html(message);
+		assertTrue(body.contains("cid:logoImage"));
+		assertTrue(body.contains("Bonjour"));
+		assertTrue(body.contains("Ada"));
+		assertTrue(body.contains("bien été transmis"));
+		assertTrue(body.contains("ne pas y répondre"));
+		assertTrue(body.contains("ABCDEF12"));
+		assertTrue(body.contains("21 décembre 2026"));
+		assertTrue(body.contains("Le PDF ne se télécharge pas."));
+		assertFalse(body.contains("<script>"));
+		assertTrue(body.contains("&lt;script&gt;"));
+	}
+
+	private static boolean hasInlinePart(Part part, String contentId) throws Exception {
+		if (part.isMimeType("multipart/*")) {
+			Multipart multipart = (Multipart) part.getContent();
+			for (int i = 0; i < multipart.getCount(); i++) {
+				if (hasInlinePart(multipart.getBodyPart(i), contentId)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		String[] ids = part.getHeader("Content-ID");
+		return ids != null && ids.length > 0 && contentId.equals(ids[0]);
 	}
 
 	@Test

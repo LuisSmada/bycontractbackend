@@ -2,23 +2,91 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f8fafc;
+            margin: 0;
+            padding: 40px 20px;
+            color: #334155;
+        }
+        .container {
+            background-color: #ffffff;
+            max-width: 600px;
+            margin: 0 auto;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #e2e8f0;
+        }
+        .brand-accent { height: 6px; background: linear-gradient(90deg, #4f46e5 0%, #818cf8 100%); }
+        .content-wrapper { padding: 40px; }
+        .logo-container { text-align: center; margin-bottom: 24px; }
+        .logo-container img { height: 60px; }
+        h1 { font-size: 21px; color: #0f172a; text-align: center; margin: 0 0 8px 0; }
+        .badge-container { text-align: center; margin: 0 0 24px 0; }
+        .badge {
+            display: inline-block; background-color: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe;
+            border-radius: 999px; padding: 4px 14px; font-size: 13px; font-weight: 600;
+        }
+        .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin: 0 0 8px 0; }
+        .message {
+            background-color: #f8fafc; border-left: 4px solid #4f46e5; border-radius: 0 8px 8px 0;
+            padding: 16px 20px; margin: 0 0 24px 0; font-size: 15px; line-height: 1.6; color: #0f172a;
+            white-space: pre-wrap; word-wrap: break-word;
+        }
+        .card { background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 20px; margin: 0 0 24px 0; }
+        .card table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+        .card td { padding: 6px 0; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+        .card tr:last-child td { border-bottom: none; }
+        .card td.key { color: #64748b; width: 120px; padding-right: 12px; }
+        .card td.val { color: #0f172a; word-break: break-all; }
+        .btn-container { text-align: center; margin: 8px 0 0 0; }
+        .btn {
+            display: inline-block; background-color: #4f46e5; color: #ffffff; padding: 14px 28px;
+            border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;
+        }
+        .footer {
+            background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 24px 40px;
+            text-align: center; font-size: 13px; color: #64748b;
+        }
+    </style>
 </head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #334155; background-color: #f8fafc; margin: 0; padding: 24px;">
-<div style="max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 24px;">
-    <h2 style="margin: 0 0 16px 0; font-size: 18px; color: #0f172a;" th:text="${category}">Une question</h2>
+<body>
+<div class="container">
+    <div class="brand-accent"></div>
+    <div class="content-wrapper">
+        <div class="logo-container">
+            <img src="cid:logoImage" alt="BYCONTRACT Logo" />
+        </div>
 
-    <!-- th:text échappe le contenu : un message contenant du HTML s'affiche tel quel -->
-    <div style="white-space: pre-wrap; font-size: 15px; line-height: 1.6; margin-bottom: 24px;" th:text="${message}">Message</div>
+        <h1>Nouveau message au support</h1>
+        <div class="badge-container"><span class="badge" th:text="${category}">Un problème technique</span></div>
 
-    <table style="font-size: 13px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 12px; width: 100%;">
-        <tr><td style="padding: 2px 12px 2px 0;">Compte</td><td th:text="${userId}">id</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">Nom</td><td th:text="${userName}">Nom</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">E-mail</td><td th:text="${userEmail}">e-mail</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">Page</td><td th:text="${pagePath} ?: '-'">-</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">Abonnement</td><td th:text="${subscriptionStatus}">active</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">Reçu le</td><td th:text="${receivedAt}">date</td></tr>
-        <tr><td style="padding: 2px 12px 2px 0;">Référence</td><td th:text="${messageId}">id</td></tr>
-    </table>
+        <p class="label">Message de <span th:text="${userName}">Ada Lovelace</span></p>
+        <!-- th:text échappe le contenu : un message contenant du HTML s'affiche tel quel -->
+        <div class="message" th:text="${message}">Message</div>
+
+        <div class="card">
+            <table>
+                <tr><td class="key">Nom</td><td class="val" th:text="${userName}">Ada Lovelace</td></tr>
+                <tr><td class="key">E-mail</td><td class="val" th:text="${userEmail}">ada@example.com</td></tr>
+                <tr><td class="key">Compte</td><td class="val" th:text="${userId}">id</td></tr>
+                <tr><td class="key">Abonnement</td><td class="val" th:text="${subscriptionStatus}">active</td></tr>
+                <tr><td class="key">Page</td><td class="val" th:text="${pagePath} ?: '-'">-</td></tr>
+                <tr><td class="key">Reçu le</td><td class="val" th:text="${receivedAt}">21 décembre 2026 à 10:30</td></tr>
+                <tr><td class="key">Référence</td><td class="val" th:text="${messageId}">id</td></tr>
+            </table>
+        </div>
+
+        <div class="btn-container">
+            <a th:href="'mailto:' + ${userEmail}" class="btn">Répondre à l'utilisateur</a>
+        </div>
+    </div>
+
+    <div class="footer">
+        Message envoyé depuis le formulaire d'aide de BYCONTRACT. Répondre à cet e-mail écrit directement à l'utilisateur.<br>
+        &copy; 2026 <strong>Groupe BEYOND</strong>. Tous droits réservés.
+    </div>
 </div>
 </body>
 </html>

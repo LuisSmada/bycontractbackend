@@ -1,6 +1,7 @@
 package com.beyond.bycontract.email.domain.repository;
 
 import com.beyond.bycontract.email.domain.model.DeadlineReminder;
+import com.beyond.bycontract.email.domain.model.SupportConfirmation;
 import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 
@@ -20,4 +21,7 @@ public interface EmailRepository {
 
     /** Envoi synchrone : l'échec remonte à l'appelant, qui décide de retenter. */
     void sendSupportMessageEmail(SupportEmail email);
+
+    /** Accusé de réception à l'utilisateur, envoyé en arrière-plan : son échec n'est jamais bloquant. */
+    void sendSupportConfirmationEmail(SupportConfirmation confirmation);
 }

@@ -2,6 +2,7 @@ package com.beyond.bycontract.email.infrastructure.repository;
 
 import com.beyond.bycontract.contract.domain.model.ContractCurrency;
 import com.beyond.bycontract.email.domain.model.DeadlineReminder;
+import com.beyond.bycontract.email.domain.model.SupportConfirmation;
 import com.beyond.bycontract.email.domain.model.SupportEmail;
 import com.beyond.bycontract.email.domain.model.WeeklyDigest;
 import com.beyond.bycontract.email.domain.repository.EmailRepository;
@@ -43,10 +44,14 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
     }
 
     private void sendHtmlEmail(String toEmail, String subject, String templateName, Context context) {
-        sendHtmlEmail(toEmail, subject, templateName, context, null);
+        sendHtmlEmail(toEmail, subject, templateName, context, null, false);
     }
 
     private void sendHtmlEmail(String toEmail, String subject, String templateName, Context context, String unsubscribeUrl) {
+        sendHtmlEmail(toEmail, subject, templateName, context, unsubscribeUrl, false);
+    }
+
+    private void sendHtmlEmail(String toEmail, String subject, String templateName, Context context, String unsubscribeUrl, boolean automaticReply) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             // True activates "multipart" mode (mandatory to attach images)
@@ -55,6 +60,10 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
             helper.setFrom(fromAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
+            if (automaticReply) {
+                // Évite les réponses automatiques (absence du bureau...) en boucle sur un message qui n'attend pas de réponse
+                message.addHeader("Auto-Submitted", "auto-generated");
+            }
             if (unsubscribeUrl != null) {
                 // Désinscription en un clic proposée par les clients de messagerie (RFC 8058)
                 message.addHeader("List-Unsubscribe", "<" + unsubscribeUrl + ">");
@@ -188,6 +197,7 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
             }
             helper.setSubject("[BYCONTRACT] " + singleLine(email.categoryLabel()));
             helper.setText(supportPlainText(email), html);
+            helper.addInline("logoImage", new ClassPathResource("static/images/logo.png"));
 
             mailSender.send(mime);
             log.info("Message support {} transmis ({})", email.messageId(), email.categoryLabel());
@@ -195,6 +205,19 @@ public class SmtpEmailServiceAdapter implements EmailRepository {
             log.error("Échec de l'envoi du message support {}", email.messageId(), e);
             throw new ExternalServiceException("Erreur technique lors de l'envoi de l'email.", e);
         }
+    }
+
+    // Asynchrone : le message est déjà livré au support, l'accusé de réception est un plus dont l'échec ne doit rien défaire
+    @Async
+    @Override
+    public void sendSupportConfirmationEmail(SupportConfirmation confirmation) {
+        Context context = new Context();
+        context.setVariable("firstName", confirmation.firstName());
+        context.setVariable("category", singleLine(confirmation.categoryLabel()));
+        context.setVariable("message", confirmation.message());
+        context.setVariable("receivedAt", SUPPORT_DATE_TIME.format(confirmation.receivedAt()));
+        context.setVariable("reference", confirmation.messageId().toString().substring(0, 8).toUpperCase(Locale.ROOT));
+        sendHtmlEmail(confirmation.to(), "Nous avons bien reçu votre message - BYCONTRACT", "support-confirmation", context, null, true);
     }
 
     // Tout ce qui entre dans un en-tête tient sur une seule ligne : pas d'injection d'en-têtes (CR, LF, séparateurs Unicode)

@@ -24,7 +24,7 @@ Ce document décrit comment le backend traite les données personnelles. Il sert
 | Inscription en attente (email, code OTP haché) | Vérifier l'email | Contrat | 10 minutes, purge quotidienne |
 | Jeton de réinitialisation du mot de passe (haché SHA-256) | Récupération de compte | Contrat | 15 minutes, purge quotidienne |
 | Journal d'audit RGPD (référence technique, action, date : export, suppression, changement de mot de passe, acceptation des CGU) | Responsabilité (art. 5.2) | Intérêt légitime | 365 jours (`RETENTION_AUDIT_LOG_DAYS`) |
-| Messages au support (catégorie, texte, chemin de la page, date, statut d'envoi) ; le texte peut contenir des données personnelles | Répondre à la demande de l'utilisateur | Intérêt légitime / contrat | 12 mois (`RETENTION_SUPPORT_MESSAGES_DAYS`), supprimés avec le compte ; inclus dans l'export. Le texte n'est jamais écrit dans les logs |
+| Messages au support (catégorie, texte, chemin de la page, date, statut d'envoi) ; le texte peut contenir des données personnelles | Répondre à la demande de l'utilisateur | Intérêt légitime / contrat | 12 mois (`RETENTION_SUPPORT_MESSAGES_DAYS`), supprimés avec le compte ; inclus dans l'export. Le texte n'est jamais écrit dans les logs. Un accusé de réception reprenant le message est envoyé à son auteur seul |
 
 Aucune adresse IP ni donnée de navigation n'est stockée par l'application.
 
