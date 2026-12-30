@@ -249,6 +249,13 @@ public class User {
 		return canWrite();
 	}
 
+	/** Abonnement payant en cours (ou SUPER_ADMIN) : par opposition à l'essai, il retire le filigrane des documents envoyés en signature. */
+	public boolean hasPaidSubscription() {
+		return this.role == UserRole.SUPER_ADMIN
+				|| "active".equals(this.stripeSubscriptionStatus)
+				|| "cancel_at_period_end".equals(this.stripeSubscriptionStatus);
+	}
+
 	/**
 	 * Un utilisateur ne peut créer ou modifier des données que s'il est abonné ou en essai valide.
 	 * canceled, past_due, inactive (essai expiré), unpaid... : lecture seule.

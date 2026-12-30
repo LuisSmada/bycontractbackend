@@ -23,6 +23,28 @@ public class ContractHtmlRenderer {
 	private static final Set<String> TEXT_ALIGNS = Set.of("left", "right", "center", "justify");
 	private static final Pattern SAFE_LINK = Pattern.compile("^(https?://|mailto:)[^\\s\"'<>]+$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern SAFE_COLOR = Pattern.compile("^#[0-9a-fA-F]{3,8}$");
+	private static final int MAX_INDENT = 8;
+	private static final int INDENT_STEP_PX = 32;
+	private static final int MAX_IMAGE_WIDTH_PX = 2000;
+
+	// Même mise en page que le PDF exporté par le front
+	private static final String STYLE = """
+			body { font-family: Georgia, Cambria, "Times New Roman", Times, serif; font-size: 14px; line-height: 1.625; color: #334155; margin: 0; }
+			h1 { font-size: 28px; line-height: 1.2; color: #0f172a; margin: 24px 0 8px; }
+			h2 { font-size: 19px; color: #0f172a; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
+			h3 { font-size: 17.5px; color: #0f172a; margin: 0 0 10px; }
+			p { margin: 0 0 16px; }
+			a { color: #0f172a; font-weight: 500; }
+			ul, ol { margin: 16px 0; padding-left: 23px; }
+			li { margin: 7px 0; padding-left: 5px; }
+			blockquote { margin: 22px 0; padding-left: 14px; border-left: 4px solid #e2e8f0; font-style: italic; font-weight: 500; color: #0f172a; }
+			table { width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 12px; line-height: 1.7; }
+			th, td { border: 1px solid #cbd5e1; padding: 12px; vertical-align: top; }
+			th { background: #f8fafc; font-weight: 600; text-align: left; }
+			table[data-borders="false"] th, table[data-borders="false"] td { border-color: transparent; }
+			img { display: block; max-width: 100%; height: auto; }
+			p, h1, h2, h3, ul, ol, li, table, tr, blockquote, img { page-break-inside: avoid; }
+			""";
 
 	public String render(String contractName, JsonNode body, String plainText, List<SignerInput> signers, UnaryOperator<String> imageResolver) {
 		StringBuilder content = new StringBuilder();
@@ -43,24 +65,21 @@ public class ContractHtmlRenderer {
 				<meta charset="UTF-8">
 				<title>%s</title>
 				<style>
-				body { font-family: Helvetica, Arial, sans-serif; font-size: 11pt; line-height: 1.45; color: #111; }
-				h1 { font-size: 20pt; } h2 { font-size: 16pt; } h3 { font-size: 13pt; }
-				p { margin: 0 0 8px; }
-				td, th { border: 1px solid #999; padding: 4px 6px; vertical-align: top; }
-				</style>
+				%s</style>
 				</head>
 				<body>
 				%s
 				%s
 				</body>
 				</html>
-				""".formatted(escape(contractName), content, signatureBlock(signers));
+				""".formatted(escape(contractName), STYLE, content, signatureBlock(signers));
 	}
 
-	public String footer(String contractName) {
-		return "<p style=\"font-size:8pt;color:#666;text-align:center;font-family:Helvetica,Arial,sans-serif\">"
-				+ escape(contractName)
-				+ " — Signature électronique simple (non qualifiée eIDAS) — BYCONTRACT</p>";
+	// Filigrane des comptes en essai, en bas à droite de chaque page. Le pied de page de DocuSeal ignore les marges de la page :
+	// le retrait de 0,4 in (marge d'impression de la page) aligne le texte sur le bord droit du contenu.
+	public String trialWatermark() {
+		return "<p style=\"margin:0;padding:0 0.4in;text-align:right;font-family:Georgia,Cambria,'Times New Roman',Times,serif;font-size:8pt;color:#94a3b8\">"
+				+ "Document édité grâce à BYCONTRACT</p>";
 	}
 
 	private void appendPlainText(StringBuilder out, String plainText) {
@@ -72,8 +91,10 @@ public class ContractHtmlRenderer {
 		}
 	}
 
+	// Le bloc n'est jamais forcé sur une nouvelle page : il suit le texte, et les règles globales d'« évitement de coupure »
+	// sont neutralisées ici (page-break-inside:auto) pour que le moteur de DocuSeal ne le repousse pas sur la page suivante
 	private String signatureBlock(List<SignerInput> signers) {
-		StringBuilder block = new StringBuilder("<div style=\"margin-top:36px;page-break-inside:avoid\">\n<table style=\"width:100%;border-collapse:collapse\">\n");
+		StringBuilder block = new StringBuilder("<div style=\"margin-top:36px;page-break-inside:auto\">\n<table style=\"width:100%;border-collapse:collapse;page-break-inside:auto\">\n");
 
 		for (int i = 0; i < signers.size(); i += 2) {
 			block.append("<tr>");
@@ -122,9 +143,10 @@ public class ContractHtmlRenderer {
 				case "text" -> renderText(node);
 				case "hardBreak" -> out.append("<br/>");
 				case "horizontalRule" -> out.append("<hr/>\n");
+				case "pageBreak" -> out.append("<div style=\"page-break-before:always\"></div>\n");
 				case "image" -> renderImage(attrs);
-				case "paragraph" -> block("p", alignStyle(attrs), node, depth);
-				case "heading" -> block("h" + Math.min(6, Math.max(1, attrs.path("level").asInt(1))), alignStyle(attrs), node, depth);
+				case "paragraph" -> block("p", blockStyle(attrs), node, depth);
+				case "heading" -> block("h" + Math.min(6, Math.max(1, attrs.path("level").asInt(1))), blockStyle(attrs), node, depth);
 				case "bulletList" -> block("ul", "", node, depth);
 				case "orderedList" -> block("ol", attrs.path("start").isInt() ? " start=\"" + attrs.path("start").asInt() + "\"" : "", node, depth);
 				case "listItem" -> block("li", "", node, depth);
@@ -134,16 +156,17 @@ public class ContractHtmlRenderer {
 					children(node, depth);
 					out.append("</li>\n");
 				}
-				case "blockquote" -> block("blockquote", " style=\"border-left:3px solid #bbb;margin:0 0 8px;padding-left:10px\"", node, depth);
+				// Les styles du tableau et de la citation sont dans la feuille de style : un style en ligne les écraserait
+				case "blockquote" -> block("blockquote", "", node, depth);
 				case "codeBlock" -> {
 					out.append("<pre style=\"background:#f4f4f4;padding:8px;white-space:pre-wrap\"><code>");
 					children(node, depth);
 					out.append("</code></pre>\n");
 				}
-				case "table" -> block("table", " style=\"border-collapse:collapse;width:100%;margin:8px 0\"", node, depth);
+				case "table" -> block("table", attrs.path("borders").isBoolean() && !attrs.path("borders").asBoolean() ? " data-borders=\"false\"" : "", node, depth);
 				case "tableRow" -> block("tr", "", node, depth);
 				case "tableCell" -> block("td", spanAttributes(attrs), node, depth);
-				case "tableHeader" -> block("th", spanAttributes(attrs) + " style=\"background:#f0f0f0\"", node, depth);
+				case "tableHeader" -> block("th", spanAttributes(attrs), node, depth);
 				// "doc" et tout nœud inconnu : on rend simplement les enfants
 				default -> children(node, depth);
 			}
@@ -212,12 +235,42 @@ public class ContractHtmlRenderer {
 				return;
 			}
 			out.append("<img src=\"").append(escape(safeSrc)).append("\" alt=\"").append(escape(attrs.path("alt").asText("")))
-					.append("\" style=\"max-width:100%\"/>");
+					.append('"').append(imageStyle(attrs)).append("/>");
 		}
 
-		private String alignStyle(JsonNode attrs) {
+		// Largeur en pixels (bornée) et alignement ; une valeur qui n'est pas un nombre positif est ignorée
+		private String imageStyle(JsonNode attrs) {
+			StringBuilder style = new StringBuilder();
+			JsonNode width = attrs.path("width");
+			if (width.isNumber() && Double.isFinite(width.asDouble()) && width.asDouble() >= 1) {
+				style.append("width:").append((int) Math.min(MAX_IMAGE_WIDTH_PX, Math.round(width.asDouble()))).append("px;");
+			}
+			switch (attrs.path("align").asText("")) {
+				case "center" -> style.append("margin:0 auto;");
+				case "right" -> style.append("margin-left:auto;");
+				default -> {
+				}
+			}
+			return style.length() == 0 ? "" : " style=\"" + style + "\"";
+		}
+
+		// text-align et retrait (indent de 1 à 8, 32 px par niveau) dans le même attribut style
+		private String blockStyle(JsonNode attrs) {
+			StringBuilder style = new StringBuilder();
 			String align = attrs.path("textAlign").asText("");
-			return TEXT_ALIGNS.contains(align) ? " style=\"text-align:" + align + "\"" : "";
+			if (TEXT_ALIGNS.contains(align)) {
+				style.append("text-align:").append(align).append(';');
+			}
+			JsonNode indent = attrs.path("indent");
+			if (indent.isIntegralNumber() && indent.canConvertToInt() && indent.asInt() >= 1 && indent.asInt() <= MAX_INDENT) {
+				style.append("margin-left:").append(indent.asInt() * INDENT_STEP_PX).append("px;");
+			}
+			if (style.length() == 0) {
+				return "";
+			}
+			// Sans le point-virgule final, comme avant pour le seul text-align
+			style.setLength(style.length() - 1);
+			return " style=\"" + style + "\"";
 		}
 
 		private String spanAttributes(JsonNode attrs) {
