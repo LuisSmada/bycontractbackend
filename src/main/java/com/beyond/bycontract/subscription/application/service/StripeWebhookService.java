@@ -165,6 +165,18 @@ public class StripeWebhookService {
 
         User user = userOpt.get();
 
+        // Événement d'un ancien abonnement non payé (résilié ou expiré) : il ne doit pas écraser l'abonnement actuel du compte
+        boolean finished = "canceled".equals(subscription.getStatus()) || "incomplete_expired".equals(subscription.getStatus());
+        if (finished && user.hasStripeSubscription() && !stripeIdSubscription.equals(user.getStripeIdSubscription())) {
+            log.info("Événement ignoré pour l'ancien abonnement {} de l'utilisateur {}", stripeIdSubscription, user.getId());
+            return;
+        }
+        if ("incomplete_expired".equals(subscription.getStatus())) {
+            // 3D Secure jamais confirmé : le compte retrouve son essai
+            user.abandonSubscriptionAttempt();
+            userRepository.updateUser(user);
+            return;
+        }
         if (!stripeIdSubscription.equals(user.getStripeIdSubscription())) {
             user.updateIdSubscription(stripeIdSubscription);
         }
@@ -204,6 +216,12 @@ public class StripeWebhookService {
         }
 
         userRepository.findByStripeIdSubscription(subscription.getId()).ifPresentOrElse(user -> {
+            String status = user.getStripeSubscriptionStatus();
+            if ("trialing".equals(status) || "incomplete".equals(status) || "incomplete_expired".equals(status)) {
+                // Abonnement jamais payé résilié par BYCONTRACT (3D Secure abandonné, prélèvement différé remplacé) : pas une résiliation du client
+                log.info("Abonnement jamais payé {} résilié pour l'utilisateur {} : aucun changement", subscription.getId(), user.getId());
+                return;
+            }
             log.warn("Abonnement annule pour l'utilisateur: {}", user.getId());
             user.cancelSubscription();
             // Optionnel : Retirer les droits premium ici

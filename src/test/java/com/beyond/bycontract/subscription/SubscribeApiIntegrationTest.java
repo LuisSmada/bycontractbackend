@@ -124,7 +124,7 @@ class SubscribeApiIntegrationTest {
 
 	@Test
 	void aReadOnlyAccountCanSubscribeAndGetsTheStatusBodyWithAnEmptyClientSecret() throws Exception {
-		when(gateway.createSubscription(any(), any(), any(), any(), any()))
+		when(gateway.createSubscription(any(), any(), any(), any()))
 				.thenReturn(new CreatedSubscription("sub_1", "active", 1_800_000_000L, "BYCONTRACT Pro", 19.9, null));
 
 		subscribe("price_month", "pm_1")
@@ -145,7 +145,7 @@ class SubscribeApiIntegrationTest {
 
 	@Test
 	void threeDSecureReturnsTheClientSecretAndTheStatusStaysIncomplete() throws Exception {
-		when(gateway.createSubscription(any(), any(), any(), any(), any()))
+		when(gateway.createSubscription(any(), any(), any(), any()))
 				.thenReturn(new CreatedSubscription("sub_1", "incomplete", 1_800_000_000L, "BYCONTRACT Pro", 19.9, "pi_1_secret_abc"));
 
 		subscribe("price_month", "pm_1")
@@ -162,8 +162,47 @@ class SubscribeApiIntegrationTest {
 	}
 
 	@Test
+	void aTrialAccountThatSubscribesIsChargedAtOnceAndGetsAnActiveStatusWithoutTrialDate() throws Exception {
+		jdbc.update("UPDATE users SET stripe_subscription_status = 'trialing', trial_end_date = now() + interval '5 days' WHERE id = ?", user);
+		entityManager.clear();
+		when(gateway.createSubscription(any(), any(), any(), any()))
+				.thenReturn(new CreatedSubscription("sub_1", "active", 1_800_000_000L, "BYCONTRACT Pro", 19.9, null));
+
+		subscribe("price_month", "pm_1")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("active"))
+				.andExpect(jsonPath("$.trialEndDate").value(nullValue()))
+				.andExpect(jsonPath("$.readOnly").value(false))
+				.andExpect(jsonPath("$.planName").value("BYCONTRACT Pro"))
+				.andExpect(jsonPath("$.planPrice").value(19.9))
+				.andExpect(jsonPath("$.currentPeriodEnd").value(containsString("2027-01-15")))
+				.andExpect(jsonPath("$.cardBrand").value("visa"))
+				.andExpect(jsonPath("$.cardLast4").value("4242"));
+
+		mvc.perform(get("/api/v1/subscriptions/status").cookie(cookie))
+				.andExpect(jsonPath("$.status").value("active"))
+				.andExpect(jsonPath("$.trialEndDate").value(nullValue()))
+				.andExpect(jsonPath("$.readOnly").value(false));
+	}
+
+	@Test
+	void aRefusedCardLeavesTheRunningTrialIntact() throws Exception {
+		jdbc.update("UPDATE users SET stripe_subscription_status = 'trialing', trial_end_date = now() + interval '5 days' WHERE id = ?", user);
+		entityManager.clear();
+		when(gateway.createSubscription(any(), any(), any(), any()))
+				.thenThrow(new PaymentFailedException("Le paiement a été refusé par la banque. Vérifiez votre carte ou essayez-en une autre."));
+
+		subscribe("price_month", "pm_1").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
+
+		mvc.perform(get("/api/v1/subscriptions/status").cookie(cookie))
+				.andExpect(jsonPath("$.status").value("trialing"))
+				.andExpect(jsonPath("$.trialEndDate").value(org.hamcrest.Matchers.notNullValue()))
+				.andExpect(jsonPath("$.readOnly").value(false));
+	}
+
+	@Test
 	void aCardRefusedByTheBankIsABadRequestWithTheCodePaymentFailed() throws Exception {
-		when(gateway.createSubscription(any(), any(), any(), any(), any()))
+		when(gateway.createSubscription(any(), any(), any(), any()))
 				.thenThrow(new PaymentFailedException("Le paiement a été refusé par la banque. Vérifiez votre carte ou essayez-en une autre."));
 
 		subscribe("price_month", "pm_1")
@@ -181,7 +220,7 @@ class SubscribeApiIntegrationTest {
 		subscribe("price_month", "pm_other")
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("PAYMENT_METHOD_NOT_OWNED"));
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -192,7 +231,7 @@ class SubscribeApiIntegrationTest {
 		subscribe("price_month", "pm_1")
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.message").value("Vous avez déjà un abonnement actif."));
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -200,7 +239,7 @@ class SubscribeApiIntegrationTest {
 		subscribe("price_cheap_hidden", "pm_1")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").value("Cette offre n'existe pas ou n'est plus proposée."));
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -211,7 +250,7 @@ class SubscribeApiIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("BILLING_INFO_REQUIRED"))
 				.andExpect(jsonPath("$.message").value("Renseignez le nom et l'adresse de facturation avant de vous abonner."));
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test

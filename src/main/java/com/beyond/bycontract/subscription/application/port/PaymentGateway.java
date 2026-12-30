@@ -2,7 +2,6 @@ package com.beyond.bycontract.subscription.application.port;
 
 import com.beyond.bycontract.subscription.domain.model.BillingInfo;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,9 +23,9 @@ public interface PaymentGateway {
     // Rattache une carte pas encore liée à un client (IllegalArgumentException si ce n'est pas une carte) ; PaymentFailedException si la banque la refuse
     CardPaymentMethod attachPaymentMethod(String stripeIdCustomer, String paymentMethodId);
 
-    // Crée l'abonnement avec cette carte. Sans trialEnd : premier prélèvement immédiat ; avec trialEnd : aucun prélèvement avant cette date.
+    // Crée l'abonnement avec cette carte : l'essai s'arrête et le premier prélèvement est immédiat.
     // PaymentFailedException si la carte est refusée (l'abonnement incomplet est alors résilié)
-    CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId, Instant trialEnd);
+    CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId);
     String createCustomer(UUID idUser, String email, String name);
 
     // Nom, e-mail et adresse du client ; une adresse jamais renseignée donne une première ligne vide

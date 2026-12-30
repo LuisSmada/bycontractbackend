@@ -212,6 +212,20 @@ public class User {
 
 	public void updateSubscriptionStatus(String newStatus) {
 		this.stripeSubscriptionStatus = newStatus;
+		// L'abonnement payant met fin à l'essai : il n'y a plus de date de fin d'essai à afficher
+		if ("active".equals(newStatus) || "cancel_at_period_end".equals(newStatus)) {
+			this.trialEndDate = null;
+		}
+	}
+
+	/**
+	 * Une tentative d'abonnement a échoué ou expiré (3D Secure abandonné, abonnement différé résilié) : le compte retrouve l'état
+	 * d'avant, avec son essai s'il court encore.
+	 */
+	public void abandonSubscriptionAttempt() {
+		this.stripeIdSubscription = null;
+		this.stripeSubscriptionStatus = this.trialEndDate != null && this.trialEndDate.isAfter(LocalDateTime.now()) ? "trialing" : "inactive";
+		removePlanData();
 	}
 
 	public void updateIdSubscription(String idSubscription) {
@@ -237,8 +251,9 @@ public class User {
 
 	/**
 	 * Un utilisateur ne peut créer ou modifier des données que s'il est abonné ou en essai valide.
-	 * canceled, past_due, inactive (essai expiré), unpaid, incomplete... : lecture seule.
+	 * canceled, past_due, inactive (essai expiré), unpaid... : lecture seule.
 	 * "cancel_at_period_end" reste payé jusqu'à la fin de la période.
+	 * "incomplete" (3D Secure en attente) : l'essai, s'il court encore, garde son accès tant que le paiement n'est pas confirmé.
 	 */
 	public boolean canWrite() {
 		if (this.role == UserRole.SUPER_ADMIN) {
@@ -250,6 +265,7 @@ public class User {
 		return switch (this.stripeSubscriptionStatus) {
 			case "active", "cancel_at_period_end" -> true;
 			case "trialing" -> !isTrialExpired();
+			case "incomplete" -> this.trialEndDate != null && this.trialEndDate.isAfter(LocalDateTime.now());
 			default -> false;
 		};
 	}

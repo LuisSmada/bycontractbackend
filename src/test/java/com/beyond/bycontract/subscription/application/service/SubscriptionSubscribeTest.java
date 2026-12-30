@@ -16,14 +16,12 @@ import com.beyond.bycontract.user.domain.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -70,7 +68,7 @@ class SubscriptionSubscribeTest {
 	}
 
 	private void givenStripeCreates(CreatedSubscription created) {
-		when(gateway.createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"), any())).thenReturn(created);
+		when(gateway.createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"))).thenReturn(created);
 	}
 
 	private static CreatedSubscription created(String status, String secret) {
@@ -78,51 +76,40 @@ class SubscriptionSubscribeTest {
 	}
 
 	@Test
-	void duringTheTrialTheSubscriptionStartsWhenTheTrialEndsWithoutAnyImmediateCharge() {
-		LocalDateTime trialEnd = LocalDateTime.now().plusDays(5);
-		User user = user("cus_1", null, "trialing", trialEnd);
-		givenStripeCreates(created("trialing", null));
+	void duringTheTrialTheFirstChargeIsImmediateAndTheTrialEnds() {
+		User user = user("cus_1", null, "trialing", LocalDateTime.now().plusDays(5));
+		givenStripeCreates(created("active", null));
 
 		SubscriptionCreatedResponse response = service.subscribe(ID, "price_1", "pm_1");
 
-		ArgumentCaptor<Instant> deferred = ArgumentCaptor.forClass(Instant.class);
-		verify(gateway).createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"), deferred.capture());
-		assertEquals(trialEnd.atZone(ZoneId.systemDefault()).toInstant(), deferred.getValue());
-		assertEquals("trialing", response.status());
+		assertEquals("active", response.status());
+		assertNull(response.trialEndDate());
 		assertFalse(response.readOnly());
 		assertNull(response.paymentClientSecret());
 		assertEquals("BYCONTRACT Pro", response.planName());
+		assertEquals(19.9, response.planPrice());
+		assertNotNull(response.currentPeriodEnd());
 		assertEquals("visa", response.cardBrand());
+		assertEquals("4242", response.cardLast4());
 		assertEquals("sub_1", user.getStripeIdSubscription());
-		// Le compte garde son essai : le job d'expiration ne doit plus y toucher, Stripe prend le relais
-		assertFalse(user.isTrialExpired());
+		assertNull(user.getTrialEndDate());
 		verify(gateway).setDefaultPaymentMethod("cus_1", null, "pm_1");
+		verify(gateway, never()).cancelSubscriptionNow(any());
 	}
 
 	@Test
-	void afterTheTrialTheFirstChargeIsImmediate() {
+	void afterTheTrialTheFirstChargeIsImmediateToo() {
 		user("cus_1", null, "inactive", LocalDateTime.now().minusDays(2));
 		givenStripeCreates(created("active", null));
 
 		SubscriptionCreatedResponse response = service.subscribe(ID, "price_1", "pm_1");
 
-		verify(gateway).createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"), isNull());
 		assertEquals("active", response.status());
 		assertFalse(response.readOnly());
 	}
 
 	@Test
-	void anAlmostFinishedTrialIsChargedRightAwayInsteadOfSchedulingAnImminentCharge() {
-		user("cus_1", null, "trialing", LocalDateTime.now().plusMinutes(20));
-		givenStripeCreates(created("active", null));
-
-		service.subscribe(ID, "price_1", "pm_1");
-
-		verify(gateway).createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"), isNull());
-	}
-
-	@Test
-	void whenTheBankAsksForThreeDSecureTheClientSecretIsReturnedAndTheAccountStaysReadOnlyUntilConfirmed() {
+	void whenTheBankAsksForThreeDSecureTheClientSecretIsReturnedAndAnExpiredAccountStaysReadOnlyUntilConfirmed() {
 		user("cus_1", null, "inactive", null);
 		givenStripeCreates(created("incomplete", "pi_1_secret_abc"));
 
@@ -134,14 +121,69 @@ class SubscriptionSubscribeTest {
 	}
 
 	@Test
-	void aCardRefusedByTheBankLeavesTheAccountUntouched() {
-		User user = user("cus_1", null, "trialing", LocalDateTime.now().minusDays(1));
-		when(gateway.createSubscription(any(), any(), any(), any(), any())).thenThrow(new PaymentFailedException("Le paiement a été refusé par la banque."));
+	void whileThreeDSecureIsPendingARunningTrialKeepsItsAccessAndItsDate() {
+		LocalDateTime trialEnd = LocalDateTime.now().plusDays(5);
+		user("cus_1", null, "trialing", trialEnd);
+		givenStripeCreates(created("incomplete", "pi_1_secret_abc"));
+
+		SubscriptionCreatedResponse response = service.subscribe(ID, "price_1", "pm_1");
+
+		assertEquals("incomplete", response.status());
+		assertFalse(response.readOnly());
+		assertEquals(trialEnd, response.trialEndDate());
+	}
+
+	@Test
+	void aCardRefusedByTheBankLeavesTheTrialIntact() {
+		LocalDateTime trialEnd = LocalDateTime.now().plusDays(5);
+		User user = user("cus_1", null, "trialing", trialEnd);
+		when(gateway.createSubscription(any(), any(), any(), any())).thenThrow(new PaymentFailedException("Le paiement a été refusé par la banque."));
 
 		assertThrows(PaymentFailedException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
 
 		assertNull(user.getStripeIdSubscription());
 		assertEquals("trialing", user.getStripeSubscriptionStatus());
+		assertEquals(trialEnd, user.getTrialEndDate());
+		assertTrue(user.canWrite());
+	}
+
+	@Test
+	void anAccountWithAPaymentDeferredToTheEndOfItsTrialIsChargedNowOnANewSubscription() {
+		User user = user("cus_1", "sub_deferred", "trialing", LocalDateTime.now().plusDays(5));
+		givenStripeCreates(created("active", null));
+
+		SubscriptionCreatedResponse response = service.subscribe(ID, "price_1", "pm_1");
+
+		// L'ancien abonnement jamais payé est résilié sans débit, puis un abonnement neuf est prélevé tout de suite
+		InOrder order = inOrder(gateway);
+		order.verify(gateway).cancelSubscriptionNow("sub_deferred");
+		order.verify(gateway).createSubscription(eq(ID), eq("cus_1"), eq("price_1"), eq("pm_1"));
+		assertEquals("active", response.status());
+		assertNull(response.trialEndDate());
+		assertEquals("sub_1", user.getStripeIdSubscription());
+	}
+
+	@Test
+	void aDeferredPaymentAccountWhoseCardIsRefusedKeepsItsTrialWithoutTheDeferredSubscription() {
+		LocalDateTime trialEnd = LocalDateTime.now().plusDays(5);
+		User user = user("cus_1", "sub_deferred", "trialing", trialEnd);
+		when(gateway.createSubscription(any(), any(), any(), any())).thenThrow(new PaymentFailedException("Le paiement a été refusé par la banque."));
+
+		assertThrows(PaymentFailedException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
+
+		assertNull(user.getStripeIdSubscription());
+		assertEquals("trialing", user.getStripeSubscriptionStatus());
+		assertEquals(trialEnd, user.getTrialEndDate());
+	}
+
+	@Test
+	void aDeferredSubscriptionIsLeftUntouchedWhenTheRequestIsInvalid() {
+		user("cus_1", "sub_deferred", "trialing", LocalDateTime.now().plusDays(5));
+		when(gateway.getBillingInfo("cus_1", "a@b.c")).thenReturn(BillingInfo.empty("a@b.c"));
+
+		assertThrows(BillingInfoRequiredException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
+
+		verify(gateway, never()).cancelSubscriptionNow(any());
 	}
 
 	@Test
@@ -161,7 +203,7 @@ class SubscriptionSubscribeTest {
 		IllegalStateException error = assertThrows(IllegalStateException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
 
 		assertEquals("Vous avez déjà un abonnement actif.", error.getMessage());
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -183,13 +225,6 @@ class SubscriptionSubscribeTest {
 	}
 
 	@Test
-	void aTrialSubscriptionAlreadyTakenCannotBeDoubled() {
-		user("cus_1", "sub_1", "trialing", LocalDateTime.now().plusDays(5));
-
-		assertThrows(IllegalStateException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
-	}
-
-	@Test
 	void anAbandonedThreeDSecureAttemptIsReleasedSoTheUserCanTryAgain() {
 		user("cus_1", "sub_old", "incomplete", null);
 		givenStripeCreates(created("active", null));
@@ -207,7 +242,7 @@ class SubscriptionSubscribeTest {
 		assertThrows(BillingInfoRequiredException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
 
 		verify(gateway, never()).createCustomer(any(), anyString(), anyString());
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -218,7 +253,7 @@ class SubscriptionSubscribeTest {
 		BillingInfoRequiredException error = assertThrows(BillingInfoRequiredException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
 
 		assertEquals("Renseignez le nom et l'adresse de facturation avant de vous abonner.", error.getMessage());
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -229,7 +264,7 @@ class SubscriptionSubscribeTest {
 		assertThrows(PaymentMethodNotOwnedException.class, () -> service.subscribe(ID, "price_1", "pm_1"));
 
 		verify(gateway, never()).setDefaultPaymentMethod(any(), any(), any());
-		verify(gateway, never()).createSubscription(any(), any(), any(), any(), any());
+		verify(gateway, never()).createSubscription(any(), any(), any(), any());
 	}
 
 	@Test
@@ -254,6 +289,20 @@ class SubscriptionSubscribeTest {
 		assertEquals("active", status.status());
 		assertFalse(status.readOnly());
 		assertEquals("active", user.getStripeSubscriptionStatus());
+	}
+
+	@Test
+	void aThreeDSecureAttemptThatExpiredGivesBackTheRunningTrial() {
+		LocalDateTime trialEnd = LocalDateTime.now().plusDays(3);
+		User user = user("cus_1", "sub_1", "incomplete", trialEnd);
+		when(gateway.getSubscription("sub_1")).thenReturn(new PaymentGateway.SubscriptionSnapshot("incomplete_expired", false));
+
+		SubscriptionStatusResponse status = service.getSubscriptionData(ID);
+
+		assertEquals("trialing", status.status());
+		assertFalse(status.readOnly());
+		assertNull(user.getStripeIdSubscription());
+		assertEquals(trialEnd, status.trialEndDate());
 	}
 
 	@Test

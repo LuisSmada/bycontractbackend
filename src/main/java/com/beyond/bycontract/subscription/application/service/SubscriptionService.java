@@ -23,10 +23,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
 
@@ -34,9 +32,6 @@ import java.util.*;
 @RequiredArgsConstructor
 @Slf4j
 public class SubscriptionService {
-
-    // En deçà, l'essai est presque fini : on prélève tout de suite plutôt que de programmer un prélèvement imminent
-    private static final Duration MIN_TRIAL_LEFT_TO_DEFER_PAYMENT = Duration.ofHours(1);
 
     private final PaymentGateway paymentGateway;
     private final UserRepository userRepository;
@@ -47,19 +42,19 @@ public class SubscriptionService {
     }
 
     /**
-     * Abonne l'utilisateur à une offre avec une carte enregistrée via le SetupIntent. Pendant l'essai, le premier prélèvement a lieu
-     * à la fin de l'essai ; sinon il est immédiat. Si la banque exige le 3D Secure, la réponse porte le client_secret à confirmer
-     * côté front, puis l'abonnement s'active (webhook, ou relecture du statut).
+     * Abonne l'utilisateur à une offre avec une carte enregistrée via le SetupIntent. L'essai s'arrête et le premier prélèvement
+     * est immédiat. Si la banque exige le 3D Secure, la réponse porte le client_secret à confirmer côté front, puis l'abonnement
+     * s'active (webhook, ou relecture du statut) ; d'ici là, l'essai qui court encore garde son accès. Si la banque refuse la carte,
+     * rien ne change : l'essai reste intact.
      */
-    @Transactional(noRollbackFor = PaymentFailedException.class)
+    @Transactional(noRollbackFor = {PaymentFailedException.class, ExternalServiceException.class})
     public SubscriptionCreatedResponse subscribe(UUID idUser, String priceId, String paymentMethodId) {
         PlanResponse plan = planCatalog.find(priceId)
                 .orElseThrow(() -> new IllegalArgumentException("Cette offre n'existe pas ou n'est plus proposée."));
 
         // Le verrou sérialise les appels simultanés : un seul abonnement est créé
         User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
-        releaseAbandonedSubscription(user);
-        assertNotAlreadySubscribed(user);
+        assertCanSubscribe(user);
 
         // La première facture ne sort jamais sans nom ni adresse : ils sont demandés avant l'abonnement (PUT /subscriptions/billing-info)
         String stripeIdCustomer = user.getStripeIdCustomer();
@@ -76,7 +71,9 @@ public class SubscriptionService {
         }
         paymentGateway.setDefaultPaymentMethod(stripeIdCustomer, null, card.id());
 
-        PaymentGateway.CreatedSubscription created = paymentGateway.createSubscription(user.getId(), stripeIdCustomer, plan.priceId(), card.id(), trialEndToDefer(user));
+        // Après toutes les validations : à partir d'ici, l'état local suit celui de Stripe même si le paiement échoue
+        releaseUnfinishedSubscription(user);
+        PaymentGateway.CreatedSubscription created = paymentGateway.createSubscription(user.getId(), stripeIdCustomer, plan.priceId(), card.id());
 
         user.updateIdSubscription(created.id());
         user.updateSubscriptionStatus(created.status());
@@ -91,20 +88,29 @@ public class SubscriptionService {
         return SubscriptionCreatedResponse.of(toStatusResponse(user), created.paymentClientSecret());
     }
 
-    // Une tentative restée en attente de 3D Secure, ou expirée, ne doit pas empêcher de réessayer
-    private void releaseAbandonedSubscription(User user) {
+    // Abonnement qui n'a jamais été payé : 3D Secure resté en attente (ou expiré), ou prélèvement différé à la fin de l'essai
+    // (ancien fonctionnement). Il ne doit ni empêcher de s'abonner ni être doublé.
+    private static boolean hasUnfinishedSubscription(User user) {
         String status = user.getStripeSubscriptionStatus();
-        if (!user.hasStripeSubscription() || !("incomplete".equals(status) || "incomplete_expired".equals(status))) {
+        return user.hasStripeSubscription() && ("incomplete".equals(status) || "incomplete_expired".equals(status) || "trialing".equals(status));
+    }
+
+    // Résilie l'abonnement non payé (sans débit) : le compte retrouve son essai, puis un abonnement neuf est créé avec prélèvement immédiat
+    private void releaseUnfinishedSubscription(User user) {
+        if (!hasUnfinishedSubscription(user)) {
             return;
         }
-        if ("incomplete".equals(status)) {
+        if (!"incomplete_expired".equals(user.getStripeSubscriptionStatus())) {
             paymentGateway.cancelSubscriptionNow(user.getStripeIdSubscription());
         }
-        user.cancelSubscription();
+        user.abandonSubscriptionAttempt();
         userRepository.updateUser(user);
     }
 
-    private static void assertNotAlreadySubscribed(User user) {
+    private static void assertCanSubscribe(User user) {
+        if (hasUnfinishedSubscription(user)) {
+            return;
+        }
         String status = user.getStripeSubscriptionStatus();
         if ("cancel_at_period_end".equals(status)) {
             throw new IllegalStateException("Votre abonnement est résilié à la fin de la période en cours : réactivez-le au lieu d'en créer un nouveau.");
@@ -115,15 +121,6 @@ public class SubscriptionService {
         if ("active".equals(status) || (user.hasStripeSubscription() && !"canceled".equals(status))) {
             throw new IllegalStateException("Vous avez déjà un abonnement actif.");
         }
-    }
-
-    // Pendant l'essai, l'abonnement démarre à la fin de l'essai ; null : premier prélèvement immédiat
-    private static Instant trialEndToDefer(User user) {
-        if (!"trialing".equals(user.getStripeSubscriptionStatus()) || user.getTrialEndDate() == null) {
-            return null;
-        }
-        Instant trialEnd = user.getTrialEndDate().atZone(ZoneId.systemDefault()).toInstant();
-        return trialEnd.isAfter(Instant.now().plus(MIN_TRIAL_LEFT_TO_DEFER_PAYMENT)) ? trialEnd : null;
     }
 
     private String ensureStripeCustomer(User user) {
@@ -164,7 +161,12 @@ public class SubscriptionService {
             return current;
         }
         User user = userRepository.getUserByIdWithLock(idUser).orElseThrow(() -> new UserNotFoundException(idUser));
-        user.updateSubscriptionStatus(localStatus(subscription));
+        if ("incomplete_expired".equals(subscription.status())) {
+            // 3D Secure jamais confirmé : le compte retrouve son essai
+            user.abandonSubscriptionAttempt();
+        } else {
+            user.updateSubscriptionStatus(localStatus(subscription));
+        }
         return userRepository.updateUser(user);
     }
 

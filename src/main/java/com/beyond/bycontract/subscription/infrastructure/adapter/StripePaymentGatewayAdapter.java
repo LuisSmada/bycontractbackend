@@ -27,7 +27,6 @@ import com.stripe.param.SubscriptionUpdateParams;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -82,7 +81,7 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
     }
 
     @Override
-    public CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId, Instant trialEnd) {
+    public CreatedSubscription createSubscription(UUID idUser, String stripeIdCustomer, String priceId, String paymentMethodId) {
         Subscription subscription = null;
         try {
             SubscriptionCreateParams.Builder params = SubscriptionCreateParams.builder()
@@ -96,9 +95,6 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
                     .putMetadata("idUser", idUser.toString())
                     .addExpand("latest_invoice.confirmation_secret")
                     .addExpand("items.data.price.product");
-            if (trialEnd != null) {
-                params.setTrialEnd(trialEnd.getEpochSecond());
-            }
             subscription = Subscription.create(params.build());
 
             String clientSecret = null;
