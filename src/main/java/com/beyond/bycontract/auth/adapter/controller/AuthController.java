@@ -8,14 +8,13 @@ import com.beyond.bycontract.auth.application.service.AuthService;
 import com.beyond.bycontract.auth.application.service.RegistrationOtpService;
 import com.beyond.bycontract.privacy.application.dto.ConsentStatusResponse;
 import com.beyond.bycontract.privacy.application.service.ConsentService;
+import com.beyond.bycontract.shared.security.SessionCookieFactory;
 import com.beyond.bycontract.shared.utils.CustomUserDetails;
 import com.beyond.bycontract.user.application.service.OnboardingTourService;
 import com.beyond.bycontract.user.infrastructure.entity.UserEntity;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -27,26 +26,21 @@ import java.util.Map;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
-	private static final long COOKIE_MAX_AGE_SECONDS = 24 * 60 * 60;
-
 	private final AuthService authService;
 	private final RegistrationOtpService registrationOtpService;
 	private final ConsentService consentService;
 	private final OnboardingTourService onboardingTourService;
-	private final boolean cookieSecure;
-	private final String cookieSameSite;
+	private final SessionCookieFactory sessionCookieFactory;
 
 	public AuthController(
 			AuthService authService,
 			RegistrationOtpService registrationOtpService,
 			ConsentService consentService,
 			OnboardingTourService onboardingTourService,
-			@Value("${application.cookie.secure}") boolean cookieSecure,
-			@Value("${application.cookie.same-site}") String cookieSameSite
+			SessionCookieFactory sessionCookieFactory
 	) {
 		this.authService = authService;
-		this.cookieSecure = cookieSecure;
-		this.cookieSameSite = cookieSameSite;
+		this.sessionCookieFactory = sessionCookieFactory;
 		this.registrationOtpService = registrationOtpService;
 		this.consentService = consentService;
 		this.onboardingTourService = onboardingTourService;
@@ -65,16 +59,8 @@ public class AuthController {
 	}
 
 	private ResponseEntity<?> buildCookieResponse(String token, String message) {
-		ResponseCookie jwtCookie = ResponseCookie.from("jwt", token)
-				.httpOnly(true) // Invisible for the javascript to prevent the XSS Attack
-				.secure(cookieSecure) //To put a true in production for the HTTPS
-				.path("/") //Send the cookies on all the routes
-				.maxAge(24 * 60 * 60) //Life 1 day
-				.sameSite(cookieSameSite) //Protection CSRF
-				.build();
-
 		return ResponseEntity.ok()
-				.header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
+				.header(HttpHeaders.SET_COOKIE, sessionCookieFactory.create(token).toString())
 				.body(Map.of("message", message));
 	}
 
@@ -100,16 +86,8 @@ public class AuthController {
 
 	@PostMapping("/logout")
 	public ResponseEntity<?> logout() {
-		ResponseCookie deletedCookie = ResponseCookie.from("jwt", "")
-				.httpOnly(true)
-				.secure(cookieSecure)
-				.path("/")
-				.maxAge(0)
-				.sameSite(cookieSameSite)
-				.build();
-
 		return ResponseEntity.ok()
-				.header(HttpHeaders.SET_COOKIE, deletedCookie.toString())
+				.header(HttpHeaders.SET_COOKIE, sessionCookieFactory.expired().toString())
 				.body(Map.of("message", "Logout successfully"));
 	}
 

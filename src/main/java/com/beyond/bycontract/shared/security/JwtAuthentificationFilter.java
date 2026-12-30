@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.NonNull;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -23,10 +24,12 @@ import java.io.IOException;
 public class JwtAuthentificationFilter extends OncePerRequestFilter {
 	private final JwtService jwtService;
 	private final UserDetailsService userDetailsService;
+	private final SessionCookieFactory sessionCookieFactory;
 
-	public JwtAuthentificationFilter(JwtService jwtService , UserDetailsService userDetailsService) {
+	public JwtAuthentificationFilter(JwtService jwtService, UserDetailsService userDetailsService, SessionCookieFactory sessionCookieFactory) {
 		this.jwtService = jwtService;
 		this.userDetailsService = userDetailsService;
+		this.sessionCookieFactory = sessionCookieFactory;
 	}
 
 	@Override
@@ -82,6 +85,7 @@ public class JwtAuthentificationFilter extends OncePerRequestFilter {
 					UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
 					authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 					SecurityContextHolder.getContext().setAuthentication(authToken);
+					renewSessionIfNeeded(request, response, jwt, userDetails);
 				}
 			}
 		} catch (Exception ignored) {
@@ -91,5 +95,13 @@ public class JwtAuthentificationFilter extends OncePerRequestFilter {
 		//Give the next to the controller or the next filter (like a middleware)
 		filterChain.doFilter(request, response);
 
+	}
+
+	// Session glissante : un utilisateur actif n'est pas déconnecté au bout de la durée du jeton
+	private void renewSessionIfNeeded(HttpServletRequest request, HttpServletResponse response, String jwt, UserDetails userDetails) {
+		if (request.getRequestURI().endsWith("/auth/logout") || !jwtService.shouldRenew(jwt)) {
+			return;
+		}
+		response.addHeader(HttpHeaders.SET_COOKIE, sessionCookieFactory.create(jwtService.generateToken(userDetails)).toString());
 	}
 }

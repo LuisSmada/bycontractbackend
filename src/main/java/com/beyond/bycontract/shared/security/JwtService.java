@@ -45,6 +45,16 @@ public class JwtService {
 		return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
 	}
 
+	public long getExpirationSeconds() {
+		return jwtExpiration / 1000;
+	}
+
+	/** Session glissante : le jeton est réémis quand il lui reste moins de la moitié de sa durée de vie. */
+	public boolean shouldRenew(String token) {
+		long remainingMs = extractExpiration(token).getTime() - System.currentTimeMillis();
+		return remainingMs < jwtExpiration / 2;
+	}
+
 	private boolean isTokenExpired(String token) {
 		return extractExpiration(token).before(new Date());
 	}
