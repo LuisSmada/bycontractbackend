@@ -18,8 +18,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Offres d'abonnement proposées. Si STRIPE_PLAN_PRICE_IDS est renseigné, seules ces offres sont proposées ; sinon, toutes les offres
- * mensuelles et annuelles actives de Stripe. Le résultat est gardé quelques minutes pour ne pas appeler Stripe à chaque affichage.
+ * Offres d'abonnement proposées. Si STRIPE_PLAN_PRICE_IDS est renseigné, seules ces offres sont proposées, quelle que soit leur période ;
+ * sinon, toutes les offres mensuelles et annuelles actives de Stripe. Le résultat est gardé quelques minutes pour ne pas appeler Stripe
+ * à chaque affichage.
  */
 @Service
 @Slf4j
@@ -61,18 +62,34 @@ public class PlanCatalog {
         return plan.priceId().equals(configuredId) || plan.productId().equals(configuredId);
     }
 
+    private static boolean isMonthlyOrYearly(PaymentGateway.Plan plan) {
+        return plan.intervalCount() == 1 && ("month".equals(plan.interval()) || "year".equals(plan.interval()));
+    }
+
+    // Durée approximative d'une période, en jours, pour trier du plus court au plus long
+    private static long periodDays(PaymentGateway.Plan plan) {
+        long days = switch (plan.interval()) {
+            case "day" -> 1;
+            case "week" -> 7;
+            case "month" -> 30;
+            default -> 365;
+        };
+        return days * plan.intervalCount();
+    }
+
     private List<PlanResponse> load() {
         List<PaymentGateway.Plan> stripePlans = paymentGateway.listPlans();
         configuredIds.stream().filter(id -> stripePlans.stream().noneMatch(plan -> matches(plan, id)))
-                .forEach(id -> log.warn("STRIPE_PLAN_PRICE_IDS : « {} » ne correspond à aucune offre mensuelle ou annuelle active (prix récurrent actif, "
+                .forEach(id -> log.warn("STRIPE_PLAN_PRICE_IDS : « {} » ne correspond à aucune offre active (prix récurrent actif, "
                         + "avec un montant fixe, d'un produit actif, dans le même mode test/production que STRIPE_API_SECRETKEY). "
                         + "Attendu : un identifiant de prix price_... ou de produit prod_...", id));
         return stripePlans.stream()
-                .filter(plan -> configuredIds.isEmpty() || configuredIds.stream().anyMatch(id -> matches(plan, id)))
-                // Mensuel avant annuel, puis du moins cher au plus cher
-                .sorted(Comparator.comparing((PaymentGateway.Plan plan) -> "year".equals(plan.interval())).thenComparingLong(PaymentGateway.Plan::unitAmount))
+                // Sans configuration : seulement les offres mensuelles et annuelles. Une offre nommée dans la configuration est proposée
+                // telle quelle, quelle que soit sa période (offre de test de quelques jours, trimestrielle...)
+                .filter(plan -> configuredIds.isEmpty() ? isMonthlyOrYearly(plan) : configuredIds.stream().anyMatch(id -> matches(plan, id)))
+                .sorted(Comparator.comparingLong(PlanCatalog::periodDays).thenComparingLong(PaymentGateway.Plan::unitAmount))
                 .map(plan -> new PlanResponse(plan.priceId(), plan.name(), BigDecimal.valueOf(plan.unitAmount(), 2), plan.currency(), plan.interval(),
-                        plan.description() == null || plan.description().isBlank() ? null : plan.description()))
+                        plan.intervalCount(), plan.description() == null || plan.description().isBlank() ? null : plan.description()))
                 .toList();
     }
 }

@@ -38,7 +38,7 @@ import static org.mockito.Mockito.*;
 class SubscriptionSubscribeTest {
 
 	private static final UUID ID = UUID.randomUUID();
-	private static final PlanResponse PLAN = new PlanResponse("price_1", "BYCONTRACT Pro", new BigDecimal("19.90"), "EUR", "month", null);
+	private static final PlanResponse PLAN = new PlanResponse("price_1", "BYCONTRACT Pro", new BigDecimal("19.90"), "EUR", "month", 1, null);
 	private static final BillingInfo COMPLETE = new BillingInfo("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR");
 
 	@Mock

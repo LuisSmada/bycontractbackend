@@ -49,9 +49,8 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
                     .build()).getData();
 
             return prices.stream()
-                    .filter(price -> price.getUnitAmount() != null && price.getRecurring() != null
-                            && ("month".equals(price.getRecurring().getInterval()) || "year".equals(price.getRecurring().getInterval()))
-                            && Long.valueOf(1L).equals(price.getRecurring().getIntervalCount())
+                    .filter(price -> price.getUnitAmount() != null && price.getRecurring() != null && price.getRecurring().getInterval() != null
+                            && price.getRecurring().getIntervalCount() != null
                             && price.getProductObject() != null && Boolean.TRUE.equals(price.getProductObject().getActive()))
                     .map(price -> new Plan(
                             price.getId(),
@@ -60,6 +59,7 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
                             price.getUnitAmount(),
                             price.getCurrency().toUpperCase(Locale.ROOT),
                             price.getRecurring().getInterval(),
+                            price.getRecurring().getIntervalCount(),
                             price.getProductObject().getDescription()))
                     .toList();
         } catch (StripeException e) {

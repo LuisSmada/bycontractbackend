@@ -16,9 +16,11 @@ import static org.mockito.Mockito.*;
 
 class PlanCatalogTest {
 
-	private static final Plan MONTHLY = new Plan("price_month", "prod_pro", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités");
-	private static final Plan YEARLY = new Plan("price_year", "prod_pro", "BYCONTRACT Pro", 19900, "EUR", "year", " ");
-	private static final Plan OTHER = new Plan("price_other", "prod_other", "Autre", 500, "EUR", "month", null);
+	private static final Plan MONTHLY = new Plan("price_month", "prod_pro", "BYCONTRACT Pro", 1990, "EUR", "month", 1, "Toutes les fonctionnalités");
+	private static final Plan YEARLY = new Plan("price_year", "prod_pro", "BYCONTRACT Pro", 19900, "EUR", "year", 1, " ");
+	private static final Plan OTHER = new Plan("price_other", "prod_other", "Autre", 500, "EUR", "month", 1, null);
+	private static final Plan TWO_DAYS = new Plan("price_test", "prod_test", "Essai 2 jours", 100, "EUR", "day", 2, null);
+	private static final Plan QUARTERLY = new Plan("price_quarter", "prod_quarter", "Trimestriel", 4900, "EUR", "month", 3, null);
 
 	private final PaymentGateway gateway = mock(PaymentGateway.class);
 
@@ -74,10 +76,26 @@ class PlanCatalogTest {
 	}
 
 	@Test
-	void withoutConfigurationEveryActiveOfferIsProposed() {
-		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, OTHER));
+	void withoutConfigurationOnlyMonthlyAndYearlyOffersAreProposed() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, OTHER, TWO_DAYS, QUARTERLY));
 
 		assertEquals(3, new PlanCatalog(gateway, new MutableClock(), "").plans().size());
+	}
+
+	@Test
+	void anOfferNamedInTheConfigurationIsProposedWhateverItsPeriodWithItsIntervalCount() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, TWO_DAYS, QUARTERLY));
+		PlanCatalog catalog = new PlanCatalog(gateway, new MutableClock(), "price_test,price_quarter,price_year");
+
+		List<PlanResponse> plans = catalog.plans();
+
+		// Du plus court au plus long
+		assertEquals(List.of("price_test", "price_quarter", "price_year"), plans.stream().map(PlanResponse::priceId).toList());
+		assertEquals("day", plans.get(0).interval());
+		assertEquals(2, plans.get(0).intervalCount());
+		assertEquals(new BigDecimal("1.00"), plans.get(0).amount());
+		assertTrue(catalog.find("price_test").isPresent());
+		assertTrue(catalog.find("price_month").isEmpty());
 	}
 
 	@Test

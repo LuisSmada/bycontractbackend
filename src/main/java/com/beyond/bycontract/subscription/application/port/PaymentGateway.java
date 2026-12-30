@@ -12,8 +12,8 @@ public interface PaymentGateway {
 
     record SubscriptionSnapshot(String status, boolean cancelAtPeriodEnd) {}
 
-    // Offre récurrente (mensuelle ou annuelle) ; unitAmount en centimes, hors taxes
-    record Plan(String priceId, String productId, String name, long unitAmount, String currency, String interval, String description) {}
+    // Offre récurrente ; unitAmount en centimes, hors taxes ; intervalCount : « tous les 2 jours » = interval day, intervalCount 2
+    record Plan(String priceId, String productId, String name, long unitAmount, String currency, String interval, long intervalCount, String description) {}
 
     // Abonnement créé : plan et fin de période pour l'affichage ; paymentClientSecret non nul seulement si la banque exige le 3D Secure
     record CreatedSubscription(String id, String status, Long currentPeriodEnd, String planName, Double planPrice, String paymentClientSecret) {}
