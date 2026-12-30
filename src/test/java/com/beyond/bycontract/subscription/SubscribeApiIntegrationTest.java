@@ -68,8 +68,8 @@ class SubscribeApiIntegrationTest {
 		cookie = login("sub@test.com");
 
 		when(gateway.listPlans()).thenReturn(List.of(
-				new Plan("price_year", "BYCONTRACT Pro", 19900, "EUR", "year", "Deux mois offerts"),
-				new Plan("price_month", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités")));
+				new Plan("price_year", "prod_pro", "BYCONTRACT Pro", 19900, "EUR", "year", "Deux mois offerts"),
+				new Plan("price_month", "prod_pro", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités")));
 		when(gateway.getBillingInfo("cus_1", "sub@test.com"))
 				.thenReturn(new BillingInfo("ACME SAS", "compta@acme.fr", "12 rue de la Paix", null, "Paris", "75002", "FR"));
 		when(gateway.getCardPaymentMethod("pm_1")).thenReturn(new CardPaymentMethod("pm_1", "cus_1", "visa", "4242"));

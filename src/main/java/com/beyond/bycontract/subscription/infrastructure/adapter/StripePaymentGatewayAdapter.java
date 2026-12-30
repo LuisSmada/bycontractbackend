@@ -55,6 +55,7 @@ public class StripePaymentGatewayAdapter implements PaymentGateway {
                             && price.getProductObject() != null && Boolean.TRUE.equals(price.getProductObject().getActive()))
                     .map(price -> new Plan(
                             price.getId(),
+                            price.getProductObject().getId(),
                             price.getProductObject().getName(),
                             price.getUnitAmount(),
                             price.getCurrency().toUpperCase(Locale.ROOT),

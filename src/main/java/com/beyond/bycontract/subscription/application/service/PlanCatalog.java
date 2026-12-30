@@ -29,7 +29,7 @@ public class PlanCatalog {
 
     private final PaymentGateway paymentGateway;
     private final Clock clock;
-    private final Set<String> configuredPriceIds;
+    private final Set<String> configuredIds;
 
     private List<PlanResponse> cached;
     private Instant cachedAt;
@@ -37,7 +37,7 @@ public class PlanCatalog {
     public PlanCatalog(PaymentGateway paymentGateway, Clock clock, @Value("${stripe.plans.price-ids:}") String configuredPriceIds) {
         this.paymentGateway = paymentGateway;
         this.clock = clock;
-        this.configuredPriceIds = Arrays.stream(configuredPriceIds.split(","))
+        this.configuredIds = Arrays.stream(configuredPriceIds.split(","))
                 .map(String::trim)
                 .filter(id -> !id.isEmpty())
                 .collect(Collectors.toSet());
@@ -56,15 +56,19 @@ public class PlanCatalog {
         return plans().stream().filter(plan -> plan.priceId().equals(priceId)).findFirst();
     }
 
+    // Un identifiant de produit (prod_...) propose tous les prix actifs de ce produit
+    private static boolean matches(PaymentGateway.Plan plan, String configuredId) {
+        return plan.priceId().equals(configuredId) || plan.productId().equals(configuredId);
+    }
+
     private List<PlanResponse> load() {
         List<PaymentGateway.Plan> stripePlans = paymentGateway.listPlans();
-        if (!configuredPriceIds.isEmpty()) {
-            Set<String> found = stripePlans.stream().map(PaymentGateway.Plan::priceId).collect(Collectors.toSet());
-            configuredPriceIds.stream().filter(id -> !found.contains(id))
-                    .forEach(id -> log.warn("L'offre {} de STRIPE_PLAN_PRICE_IDS est introuvable ou inactive dans Stripe", id));
-        }
+        configuredIds.stream().filter(id -> stripePlans.stream().noneMatch(plan -> matches(plan, id)))
+                .forEach(id -> log.warn("STRIPE_PLAN_PRICE_IDS : « {} » ne correspond à aucune offre mensuelle ou annuelle active (prix récurrent actif, "
+                        + "avec un montant fixe, d'un produit actif, dans le même mode test/production que STRIPE_API_SECRETKEY). "
+                        + "Attendu : un identifiant de prix price_... ou de produit prod_...", id));
         return stripePlans.stream()
-                .filter(plan -> configuredPriceIds.isEmpty() || configuredPriceIds.contains(plan.priceId()))
+                .filter(plan -> configuredIds.isEmpty() || configuredIds.stream().anyMatch(id -> matches(plan, id)))
                 // Mensuel avant annuel, puis du moins cher au plus cher
                 .sorted(Comparator.comparing((PaymentGateway.Plan plan) -> "year".equals(plan.interval())).thenComparingLong(PaymentGateway.Plan::unitAmount))
                 .map(plan -> new PlanResponse(plan.priceId(), plan.name(), BigDecimal.valueOf(plan.unitAmount(), 2), plan.currency(), plan.interval(),

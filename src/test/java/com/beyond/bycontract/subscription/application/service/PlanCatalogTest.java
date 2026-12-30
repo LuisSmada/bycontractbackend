@@ -16,9 +16,9 @@ import static org.mockito.Mockito.*;
 
 class PlanCatalogTest {
 
-	private static final Plan MONTHLY = new Plan("price_month", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités");
-	private static final Plan YEARLY = new Plan("price_year", "BYCONTRACT Pro", 19900, "EUR", "year", " ");
-	private static final Plan OTHER = new Plan("price_other", "Autre", 500, "EUR", "month", null);
+	private static final Plan MONTHLY = new Plan("price_month", "prod_pro", "BYCONTRACT Pro", 1990, "EUR", "month", "Toutes les fonctionnalités");
+	private static final Plan YEARLY = new Plan("price_year", "prod_pro", "BYCONTRACT Pro", 19900, "EUR", "year", " ");
+	private static final Plan OTHER = new Plan("price_other", "prod_other", "Autre", 500, "EUR", "month", null);
 
 	private final PaymentGateway gateway = mock(PaymentGateway.class);
 
@@ -61,6 +61,15 @@ class PlanCatalogTest {
 
 		assertEquals(2, catalog.plans().size());
 		assertTrue(catalog.find("price_month").isPresent());
+		assertTrue(catalog.find("price_other").isEmpty());
+	}
+
+	@Test
+	void aProductIdProposesAllTheActivePricesOfThatProduct() {
+		when(gateway.listPlans()).thenReturn(List.of(MONTHLY, YEARLY, OTHER));
+		PlanCatalog catalog = new PlanCatalog(gateway, new MutableClock(), "prod_pro");
+
+		assertEquals(List.of("price_month", "price_year"), catalog.plans().stream().map(PlanResponse::priceId).toList());
 		assertTrue(catalog.find("price_other").isEmpty());
 	}
 
